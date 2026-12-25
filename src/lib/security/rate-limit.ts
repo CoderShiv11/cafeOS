@@ -41,7 +41,9 @@ export function checkRateLimit(
 }
 
 export function getClientIp(request: Request): string {
+  const netlifyIp = request.headers.get("x-nf-client-connection-ip")?.trim();
+  if (netlifyIp) return netlifyIp;
   const xff = request.headers.get("x-forwarded-for");
   if (xff) return xff.split(",")[0].trim();
-  return request.headers.get("x-nf-client-connection-ip") || "unknown";
+  return "unknown";
 }

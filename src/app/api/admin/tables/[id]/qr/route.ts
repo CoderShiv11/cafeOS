@@ -1,3 +1,4 @@
+import { z } from "zod";
 import QRCode from "qrcode";
 import { requireActiveAdmin } from "@/lib/security/admin-auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
@@ -20,6 +21,9 @@ export async function GET(
   if (!admin) return jsonError("Unauthorized", 401, "UNAUTHORIZED");
 
   const { id: tableId } = await context.params;
+  if (!z.string().uuid().safeParse(tableId).success) {
+    return jsonError("Invalid table ID", 400, "INVALID_ID");
+  }
   const db = createSupabaseAdminClient();
 
   const { data: table, error: tableErr } = await db
@@ -84,6 +88,9 @@ export async function POST(
   if (!admin) return jsonError("Unauthorized", 401, "UNAUTHORIZED");
 
   const { id: tableId } = await context.params;
+  if (!z.string().uuid().safeParse(tableId).success) {
+    return jsonError("Invalid table ID", 400, "INVALID_ID");
+  }
   const db = createSupabaseAdminClient();
 
   const { data: table, error: tableErr } = await db
@@ -174,6 +181,9 @@ export async function PATCH(
   if (!admin) return jsonError("Unauthorized", 401, "UNAUTHORIZED");
 
   const { id: tableId } = await context.params;
+  if (!z.string().uuid().safeParse(tableId).success) {
+    return jsonError("Invalid table ID", 400, "INVALID_ID");
+  }
   const db = createSupabaseAdminClient();
 
   const { data: revokedRows, error } = await db

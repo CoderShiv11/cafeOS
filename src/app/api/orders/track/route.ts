@@ -61,7 +61,9 @@ export async function GET(request: Request) {
       return jsonError("Order not found or invalid tracking link", 404, "ORDER_NOT_FOUND");
     }
 
-    return jsonOk({ order });
+    const res = jsonOk({ order });
+    res.headers.set("Cache-Control", "no-store");
+    return res;
   } catch (err) {
     console.error("Track order error:", err);
     return jsonError("Unable to load order status", 500, "INTERNAL_ERROR");

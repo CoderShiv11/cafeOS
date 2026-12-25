@@ -1,12 +1,14 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import {
+  decryptQrToken,
+  encryptQrToken,
   generateSecureToken,
   sha256Hex,
   signSessionToken,
   verifySignedSessionToken,
 } from "@/lib/security/tokens";
 import { assertSameOrigin } from "@/lib/security/csrf";
-import { checkRateLimit } from "@/lib/security/rate-limit";
+import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
 
 beforeAll(() => {
   process.env.SESSION_SECRET = "0123456789abcdef0123456789abcdef_test_secret";
@@ -56,5 +58,35 @@ describe("QR & session token security", () => {
     expect(checkRateLimit(key, 2, 60_000).allowed).toBe(true);
     expect(checkRateLimit(key, 2, 60_000).allowed).toBe(true);
     expect(checkRateLimit(key, 2, 60_000).allowed).toBe(false);
+  });
+
+  it("encrypts and decrypts permanent QR tokens with AES-256-GCM", () => {
+    const raw = generateSecureToken(32);
+    const enc = encryptQrToken(raw);
+    expect(enc).not.toContain(raw);
+    expect(decryptQrToken(enc)).toBe(raw);
+    expect(decryptQrToken("tampered.token.value")).toBeNull();
+  });
+
+  it("prefers trusted Netlify edge IP over spoofable X-Forwarded-For", () => {
+    const req = new Request("https://order.otosolutions.in/api/orders", {
+      headers: {
+        "x-forwarded-for": "1.2.3.4, 5.6.7.8",
+        "x-nf-client-connection-ip": "9.9.9.9",
+      },
+    });
+    expect(getClientIp(req)).toBe("9.9.9.9");
+  });
+
+  it("allows same-origin via x-forwarded-host behind reverse proxy", () => {
+    const req = new Request("http://localhost:8888/api/admin/tables", {
+      method: "POST",
+      headers: {
+        origin: "https://cafeosv1.netlify.app",
+        host: "localhost:8888",
+        "x-forwarded-host": "cafeosv1.netlify.app",
+      },
+    });
+    expect(assertSameOrigin(req)).toBe(true);
   });
 });

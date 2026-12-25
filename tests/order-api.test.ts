@@ -125,4 +125,41 @@ describe("API Authorization & Order Creation", () => {
     const res = await PATCH(req, { params: Promise.resolve({ id: "ord-1" }) });
     expect(res.status).toBe(401);
   });
+
+  it("rejects negative or zero item quantities on order creation", async () => {
+    mockGetVerifiedSession.mockResolvedValue({
+      sessionId: "sess-1",
+      tableId: "table-1",
+      tableNumber: "01",
+    });
+    const { POST } = await import("@/app/api/orders/route");
+    const req = new Request("http://localhost/api/orders", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "idempotency-key": "idem-key-12345678",
+      },
+      body: JSON.stringify({
+        items: [{ menuItemId: "11111111-1111-1111-1111-111111111111", quantity: -3 }],
+      }),
+    });
+    const res = await POST(req);
+    expect(res.status).toBe(400);
+  });
+
+  it("rejects malformed UUID params on admin endpoints", async () => {
+    mockRequireActiveAdmin.mockResolvedValue({
+      id: "admin-1",
+      email: "admin@otosolutions.in",
+      full_name: "Owner",
+      role: "owner",
+      is_active: true,
+    });
+    const { PATCH } = await import("@/app/api/admin/orders/[id]/payment/route");
+    const req = new Request("http://localhost/api/admin/orders/not-a-uuid/payment", {
+      method: "PATCH",
+    });
+    const res = await PATCH(req, { params: Promise.resolve({ id: "not-a-uuid" }) });
+    expect(res.status).toBe(400);
+  });
 });

@@ -42,6 +42,11 @@ export async function GET(request: Request) {
   const rows = orders ?? [];
 
   if (format === "csv") {
+    const csvSafe = (val: string) => {
+      const neutralized = /^[=+\-@\t\r]/.test(val) ? `'${val}` : val;
+      return `"${neutralized.replace(/"/g, '""')}"`;
+    };
+
     const header = [
       "Order Number",
       "Date (IST)",
@@ -60,13 +65,13 @@ export async function GET(request: Request) {
         .map((i: { item_name_snapshot: string; quantity: number }) => `${i.quantity}x ${i.item_name_snapshot}`)
         .join("; ");
       return [
-        `"${o.order_number}"`,
-        `"${istDate}"`,
-        `"${o.table_number_snapshot}"`,
-        `"${o.status}"`,
-        `"${o.payment_status}"`,
+        csvSafe(o.order_number),
+        csvSafe(istDate),
+        csvSafe(o.table_number_snapshot),
+        csvSafe(o.status),
+        csvSafe(o.payment_status),
         (o.total_paise / 100).toFixed(2),
-        `"${itemsText.replace(/"/g, '""')}"`,
+        csvSafe(itemsText),
       ].join(",");
     });
 

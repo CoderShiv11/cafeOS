@@ -35,9 +35,12 @@ export async function GET(request: Request) {
       query = query.eq("payment_status", paymentStatus);
     }
     if (search) {
-      query = query.or(
-        `order_number.ilike.%${search}%,table_number_snapshot.ilike.%${search}%`
-      );
+      const safeSearch = search.replace(/[^a-zA-Z0-9\s-]/g, "").trim();
+      if (safeSearch) {
+        query = query.or(
+          `order_number.ilike.%${safeSearch}%,table_number_snapshot.ilike.%${safeSearch}%`
+        );
+      }
     }
 
     const { data: orders, error } = await query;

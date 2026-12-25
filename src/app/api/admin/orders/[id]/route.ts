@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { requireActiveAdmin } from "@/lib/security/admin-auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { assertSameOrigin } from "@/lib/security/csrf";
@@ -15,6 +16,9 @@ export async function DELETE(
   if (!admin) return jsonError("Unauthorized", 401, "UNAUTHORIZED");
 
   const { id } = await context.params;
+  if (!z.string().uuid().safeParse(id).success) {
+    return jsonError("Invalid order ID", 400, "INVALID_ID");
+  }
   const db = createSupabaseAdminClient();
 
   const { data: order, error: fetchErr } = await db
