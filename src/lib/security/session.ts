@@ -17,6 +17,8 @@ export interface VerifiedOrderingSession {
   tableDisplayName: string;
   qrTokenId: string;
   expiresAt: string;
+  locationVerified: boolean;
+  locationVerifiedUntil: string | null;
 }
 
 export async function createOrderingSessionForQr(rawQrToken: string): Promise<{
@@ -70,6 +72,8 @@ export async function createOrderingSessionForQr(rawQrToken: string): Promise<{
       tableDisplayName: table.display_name,
       qrTokenId: qrRow.id,
       expiresAt: sessionRow.expires_at,
+      locationVerified: false,
+      locationVerifiedUntil: null,
     },
     signedCookieValue: signSessionToken(rawSessionToken),
     expiresAt,
@@ -90,7 +94,7 @@ export async function getVerifiedOrderingSession(): Promise<VerifiedOrderingSess
   const { data, error } = await adminDb
     .from("ordering_sessions")
     .select(
-      "id, table_id, qr_token_id, is_active, expires_at, cafe_tables!inner(table_number, display_name, is_active), table_qr_tokens!inner(is_active)"
+      "id, table_id, qr_token_id, is_active, expires_at, location_verified_until, cafe_tables!inner(table_number, display_name, is_active), table_qr_tokens!inner(is_active)"
     )
     .eq("session_token_hash", sessionHash)
     .eq("is_active", true)
@@ -114,6 +118,13 @@ export async function getVerifiedOrderingSession(): Promise<VerifiedOrderingSess
     .update({ last_seen_at: new Date().toISOString() })
     .eq("id", data.id);
 
+  const verifiedUntil = data.location_verified_until
+    ? new Date(data.location_verified_until)
+    : null;
+  const locationVerified = Boolean(
+    verifiedUntil && verifiedUntil.getTime() > Date.now()
+  );
+
   return {
     sessionId: data.id,
     tableId: data.table_id,
@@ -121,6 +132,8 @@ export async function getVerifiedOrderingSession(): Promise<VerifiedOrderingSess
     tableDisplayName: table.display_name,
     qrTokenId: data.qr_token_id,
     expiresAt: data.expires_at,
+    locationVerified,
+    locationVerifiedUntil: data.location_verified_until ?? null,
   };
 }
 

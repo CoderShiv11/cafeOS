@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { AlertTriangle, CheckCircle2, Clock, Loader2, UtensilsCrossed } from "lucide-react";
+import { LocationVerifyCard } from "@/components/customer/LocationVerifyCard";
 
 interface VerifyResult {
   tableNumber: string;
@@ -14,6 +16,11 @@ interface VerifyResult {
     message: string;
     nextOpeningText: string | null;
   } | null;
+  locationVerification?: {
+    required: boolean;
+    verified: boolean;
+    expiresAt: string | null;
+  };
 }
 
 export default function QrLandingPage() {
@@ -22,6 +29,7 @@ export default function QrLandingPage() {
   const [status, setStatus] = useState<"loading" | "valid" | "invalid">("loading");
   const [errorMsg, setErrorMsg] = useState("");
   const [info, setInfo] = useState<VerifyResult | null>(null);
+  const [locationVerified, setLocationVerified] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -44,6 +52,7 @@ export default function QrLandingPage() {
         }
 
         setInfo(json.data);
+        setLocationVerified(Boolean(json.data?.locationVerification?.verified));
         setStatus("valid");
       } catch {
         if (!active) return;
@@ -84,10 +93,11 @@ export default function QrLandingPage() {
   }
 
   const canOrder = info.openStatus?.canOrder ?? false;
+  const locationRequired = Boolean(info.locationVerification?.required);
 
   return (
     <main className="mx-auto flex min-h-screen max-w-md flex-col justify-between px-5 py-10">
-      <div className="animate-fade-up space-y-6">
+      <div className="animate-fade-up space-y-5">
         <div className="flex items-center gap-3.5">
           <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#4a2c1d] text-amber-50 shadow-sm">
             <UtensilsCrossed className="h-6 w-6" />
@@ -131,6 +141,13 @@ export default function QrLandingPage() {
             </div>
           </div>
         )}
+
+        {locationRequired && canOrder && (
+          <LocationVerifyCard
+            verified={locationVerified}
+            onVerified={() => setLocationVerified(true)}
+          />
+        )}
       </div>
 
       <div className="space-y-3 pt-8">
@@ -138,11 +155,23 @@ export default function QrLandingPage() {
           onClick={() => router.push("/menu")}
           className="min-h-[48px] w-full rounded-xl bg-[#4a2c1d] px-5 py-3.5 text-base font-semibold text-white shadow-sm transition hover:bg-[#382014] active:scale-[0.99]"
         >
-          View Digital Menu
+          {locationRequired && canOrder && !locationVerified
+            ? "Browse Menu (View Only)"
+            : "View Digital Menu"}
         </button>
+        {locationRequired && canOrder && !locationVerified && (
+          <p className="text-center text-xs text-stone-500">
+            Verify your location above to enable ordering
+          </p>
+        )}
         <p className="text-center text-xs text-stone-500">
           No login required • Pay at counter after ordering
         </p>
+        <div className="text-center">
+          <Link href="/menu" className="sr-only">
+            Menu
+          </Link>
+        </div>
       </div>
     </main>
   );

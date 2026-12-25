@@ -70,6 +70,12 @@ const dayHoursSchema = z.object({
   close_time: z.string().regex(/^\d{2}:\d{2}$/),
 });
 
+export const locationVerifySchema = z.object({
+  latitude: z.number().finite().min(-90).max(90),
+  longitude: z.number().finite().min(-180).max(180),
+  accuracy: z.number().finite().min(0).max(10_000),
+});
+
 export const cafeSettingsSchema = z.object({
   cafe_name: z.string().trim().min(1).max(100),
   logo_url: z.string().url().nullable().optional(),
@@ -85,4 +91,9 @@ export const cafeSettingsSchema = z.object({
       label: z.string().trim().max(80),
     })
   ),
+  cafe_latitude: z.number().finite().min(-90).max(90).nullable().optional(),
+  cafe_longitude: z.number().finite().min(-180).max(180).nullable().optional(),
+  allowed_radius_meters: z.number().int().min(20).max(5000).optional().default(100),
+  max_location_accuracy_meters: z.number().int().min(10).max(500).optional().default(50),
+  require_location_verification: z.boolean().optional().default(true),
 });

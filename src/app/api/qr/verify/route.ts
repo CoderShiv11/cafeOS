@@ -56,6 +56,8 @@ export async function POST(request: Request) {
       ? evaluateCafeOpenStatus(settings as CafeSettings)
       : null;
 
+    const requireLocation = Boolean(settings?.require_location_verification ?? true);
+
     const response = NextResponse.json({
       data: {
         tableNumber: created.session.tableNumber,
@@ -63,6 +65,11 @@ export async function POST(request: Request) {
         expiresAt: created.session.expiresAt,
         cafeName: settings?.cafe_name ?? "OTOSolutions Cafe",
         openStatus,
+        locationVerification: {
+          required: requireLocation,
+          verified: !requireLocation,
+          expiresAt: null,
+        },
       },
       error: null,
     });

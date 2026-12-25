@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Save } from "lucide-react";
+import { MapPin, Save } from "lucide-react";
 import type { CafeSettings } from "@/types/database";
 
 const WEEKDAYS = [
@@ -154,6 +154,138 @@ export default function AdminSettingsPage() {
           placeholder="Contact Number"
           className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm"
         />
+      </div>
+
+      {/* Location Verification Settings */}
+      <div className="rounded-2xl border border-[#e7e0d6] bg-white p-5 space-y-4 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold text-stone-900">
+              Customer Location Verification
+            </h2>
+            <p className="text-xs text-stone-500">
+              Require customers to be within range of your cafe before ordering.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              if (!navigator.geolocation) {
+                setMessage("Browser geolocation is unavailable.");
+                return;
+              }
+              navigator.geolocation.getCurrentPosition(
+                (pos) => {
+                  setSettings({
+                    ...settings,
+                    cafe_latitude: Number(pos.coords.latitude.toFixed(6)),
+                    cafe_longitude: Number(pos.coords.longitude.toFixed(6)),
+                  });
+                  setMessage("Captured current device coordinates. Click Save Changes to apply.");
+                },
+                () => {
+                  setMessage("Could not read current location. Allow location permission and retry.");
+                },
+                { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+              );
+            }}
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#e7e0d6] bg-[#faf7f2] px-3 py-1.5 text-xs font-semibold text-[#4a2c1d] hover:bg-[#f4efe6]"
+          >
+            <MapPin className="h-3.5 w-3.5" /> Use Current Location
+          </button>
+        </div>
+
+        <label className="flex items-center justify-between text-sm">
+          <span>Require Location Verification</span>
+          <input
+            type="checkbox"
+            checked={settings.require_location_verification}
+            onChange={(e) =>
+              setSettings({
+                ...settings,
+                require_location_verification: e.target.checked,
+              })
+            }
+            className="h-4 w-4"
+          />
+        </label>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label className="block text-xs font-semibold text-stone-600">
+              Cafe Latitude
+            </label>
+            <input
+              type="number"
+              step="0.000001"
+              value={settings.cafe_latitude ?? ""}
+              onChange={(e) =>
+                setSettings({
+                  ...settings,
+                  cafe_latitude: e.target.value === "" ? null : Number(e.target.value),
+                })
+              }
+              placeholder="e.g. 28.613939"
+              className="mt-1 min-h-[40px] w-full rounded-xl border border-[#e7e0d6] px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-stone-600">
+              Cafe Longitude
+            </label>
+            <input
+              type="number"
+              step="0.000001"
+              value={settings.cafe_longitude ?? ""}
+              onChange={(e) =>
+                setSettings({
+                  ...settings,
+                  cafe_longitude: e.target.value === "" ? null : Number(e.target.value),
+                })
+              }
+              placeholder="e.g. 77.209021"
+              className="mt-1 min-h-[40px] w-full rounded-xl border border-[#e7e0d6] px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-stone-600">
+              Allowed Radius (metres)
+            </label>
+            <input
+              type="number"
+              min={20}
+              max={5000}
+              required
+              value={settings.allowed_radius_meters}
+              onChange={(e) =>
+                setSettings({
+                  ...settings,
+                  allowed_radius_meters: Number(e.target.value) || 100,
+                })
+              }
+              className="mt-1 min-h-[40px] w-full rounded-xl border border-[#e7e0d6] px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-stone-600">
+              Max GPS Accuracy (metres)
+            </label>
+            <input
+              type="number"
+              min={10}
+              max={500}
+              required
+              value={settings.max_location_accuracy_meters}
+              onChange={(e) =>
+                setSettings({
+                  ...settings,
+                  max_location_accuracy_meters: Number(e.target.value) || 50,
+                })
+              }
+              className="mt-1 min-h-[40px] w-full rounded-xl border border-[#e7e0d6] px-3 py-2 text-sm"
+            />
+          </div>
+        </div>
       </div>
 
       {/* Weekly Schedule */}

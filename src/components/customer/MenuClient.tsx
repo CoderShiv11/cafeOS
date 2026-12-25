@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { useCart } from "@/components/customer/CartContext";
+import { LocationVerifyCard } from "@/components/customer/LocationVerifyCard";
 import { FoodImage } from "@/components/ui/FoodImage";
 import { useToast } from "@/components/ui/ToastProvider";
 import { formatPaise } from "@/lib/business/money";
@@ -50,6 +51,11 @@ export interface MenuPageInitialData {
     message: string;
     nextOpeningText: string | null;
   } | null;
+  locationVerification: {
+    required: boolean;
+    verified: boolean;
+    expiresAt: string | null;
+  };
 }
 
 export function MenuClient({
@@ -58,6 +64,7 @@ export function MenuClient({
   session: verifiedTable,
   cafe,
   openStatus,
+  locationVerification,
 }: MenuPageInitialData) {
   const { items: cartItems, totalItems, totalPaise, addItem, updateQuantity } = useCart();
   const { showToast } = useToast();
@@ -66,6 +73,9 @@ export function MenuClient({
   const [activeItem, setActiveItem] = useState<MenuItemDto | null>(null);
   const [modalQty, setModalQty] = useState(1);
   const [modalNotes, setModalNotes] = useState("");
+  const [locationVerified, setLocationVerified] = useState(
+    locationVerification.verified
+  );
 
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -115,7 +125,9 @@ export function MenuClient({
     setActiveItem(null);
   };
 
-  const canOrder = openStatus?.canOrder ?? false;
+  const canOrder =
+    (openStatus?.canOrder ?? false) &&
+    (!locationVerification.required || locationVerified);
 
   return (
     <div className="min-h-screen pb-28">
@@ -210,7 +222,7 @@ export function MenuClient({
           </div>
         )}
 
-        {openStatus && !canOrder && (
+        {openStatus && !openStatus.canOrder && (
           <div className="flex items-start gap-2.5 rounded-2xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-950">
             <Clock className="mt-0.5 h-4 w-4 shrink-0" />
             <div>
@@ -221,6 +233,20 @@ export function MenuClient({
             </div>
           </div>
         )}
+
+        {verifiedTable &&
+          openStatus?.canOrder &&
+          locationVerification.required &&
+          !locationVerified && (
+            <LocationVerifyCard
+              compact
+              verified={locationVerified}
+              onVerified={() => {
+                setLocationVerified(true);
+                showToast("Location verified! You can now add items and order.", "success");
+              }}
+            />
+          )}
       </div>
 
       {/* Menu Grid */}
