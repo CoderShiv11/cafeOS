@@ -235,7 +235,6 @@ export function MenuClient({
         )}
 
         {verifiedTable &&
-          openStatus?.canOrder &&
           locationVerification.required &&
           !locationVerified && (
             <LocationVerifyCard

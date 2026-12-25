@@ -142,7 +142,7 @@ export default function QrLandingPage() {
           </div>
         )}
 
-        {locationRequired && canOrder && (
+        {locationRequired && (
           <LocationVerifyCard
             verified={locationVerified}
             onVerified={() => setLocationVerified(true)}
@@ -152,26 +152,28 @@ export default function QrLandingPage() {
 
       <div className="space-y-3 pt-8">
         <button
+          disabled={locationRequired && !locationVerified}
           onClick={() => router.push("/menu")}
-          className="min-h-[48px] w-full rounded-xl bg-[#4a2c1d] px-5 py-3.5 text-base font-semibold text-white shadow-sm transition hover:bg-[#382014] active:scale-[0.99]"
+          className="min-h-[48px] w-full rounded-xl bg-[#4a2c1d] px-5 py-3.5 text-base font-semibold text-white shadow-sm transition hover:bg-[#382014] active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-stone-300"
         >
-          {locationRequired && canOrder && !locationVerified
-            ? "Browse Menu (View Only)"
-            : "View Digital Menu"}
+          View Digital Menu
         </button>
-        {locationRequired && canOrder && !locationVerified && (
-          <p className="text-center text-xs text-stone-500">
-            Verify your location above to enable ordering
-          </p>
+        {locationRequired && !locationVerified && (
+          <div className="text-center space-y-1">
+            <p className="text-xs text-stone-500">
+              Tap &ldquo;Verify My Location&rdquo; above to unlock ordering
+            </p>
+            <Link
+              href="/menu"
+              className="inline-block text-xs font-semibold text-[#4a2c1d] underline"
+            >
+              Browse Menu (View Only)
+            </Link>
+          </div>
         )}
         <p className="text-center text-xs text-stone-500">
           No login required • Pay at counter after ordering
         </p>
-        <div className="text-center">
-          <Link href="/menu" className="sr-only">
-            Menu
-          </Link>
-        </div>
       </div>
     </main>
   );

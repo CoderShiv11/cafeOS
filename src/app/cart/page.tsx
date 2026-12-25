@@ -242,7 +242,7 @@ export default function CartPage() {
             </p>
           </div>
 
-          {tableLabel && canOrder && locationRequired && (
+          {tableLabel && locationRequired && (
             <div className="mt-4">
               <LocationVerifyCard
                 compact
