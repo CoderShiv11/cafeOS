@@ -15,10 +15,11 @@ export type LocationCheckResult =
   | {
       ok: false;
       code:
-        | "INVALID_COORDS"
-        | "LOCATION_NOT_CONFIGURED"
+        | "INVALID_COORDINATES"
+        | "CAFE_COORDINATES_MISSING"
         | "POOR_ACCURACY"
-        | "OUT_OF_RANGE";
+        | "LOCATION_OUTSIDE_RADIUS"
+        | "LOCATION_UNCERTAIN";
       message: string;
       status: number;
     };
@@ -33,6 +34,14 @@ export function haversineDistanceMeters(
   lat2: number,
   lon2: number
 ): number {
+  if (
+    !Number.isFinite(lat1) ||
+    !Number.isFinite(lon1) ||
+    !Number.isFinite(lat2) ||
+    !Number.isFinite(lon2)
+  ) {
+    return Number.NaN;
+  }
   const dLat = toRadians(lat2 - lat1);
   const dLon = toRadians(lon2 - lon1);
   const a =
@@ -69,8 +78,8 @@ export function evaluateLocationEligibility(
   ) {
     return {
       ok: false,
-      code: "INVALID_COORDS",
-      message: "Invalid GPS coordinates received. Please try again.",
+      code: "INVALID_COORDINATES",
+      message: "Invalid location coordinates. Please try again.",
       status: 400,
     };
   }
@@ -79,11 +88,15 @@ export function evaluateLocationEligibility(
     cafeLat === null ||
     cafeLon === null ||
     !Number.isFinite(cafeLat) ||
-    !Number.isFinite(cafeLon)
+    !Number.isFinite(cafeLon) ||
+    cafeLat < -90 ||
+    cafeLat > 90 ||
+    cafeLon < -180 ||
+    cafeLon > 180
   ) {
     return {
       ok: false,
-      code: "LOCATION_NOT_CONFIGURED",
+      code: "CAFE_COORDINATES_MISSING",
       message: "Cafe location is not configured yet. Please contact cafe staff.",
       status: 503,
     };
@@ -93,7 +106,8 @@ export function evaluateLocationEligibility(
     return {
       ok: false,
       code: "POOR_ACCURACY",
-      message: `Your GPS accuracy (±${Math.round(accuracyMeters)}m) is too low. Please enable high-accuracy location or move near a window and try again.`,
+      message:
+        "Your GPS signal is not accurate enough. Please try again outdoors or near a window.",
       status: 422,
     };
   }
@@ -105,13 +119,26 @@ export function evaluateLocationEligibility(
     cafeLon
   );
 
-  if (distanceMeters > allowedRadiusMeters) {
+  // Conservative accuracy-aware decision model:
+  // 1. D + A <= R -> definitely inside radius
+  // 2. D - A > R  -> definitely outside radius
+  // 3. Overlap    -> uncertain boundary, ask customer to retry
+  if (distanceMeters - accuracyMeters > allowedRadiusMeters) {
     return {
       ok: false,
-      code: "OUT_OF_RANGE",
-      message:
-        "You appear to be outside the cafe ordering area. You must be near the cafe to place an order.",
+      code: "LOCATION_OUTSIDE_RADIUS",
+      message: "You appear to be outside the cafe's ordering area.",
       status: 403,
+    };
+  }
+
+  if (distanceMeters + accuracyMeters > allowedRadiusMeters) {
+    return {
+      ok: false,
+      code: "LOCATION_UNCERTAIN",
+      message:
+        "We couldn't confirm that you're within the cafe's ordering area. Please retry.",
+      status: 422,
     };
   }
 
@@ -130,7 +157,7 @@ export function evaluateAdminCoordinateCapture(
   latitude: number,
   longitude: number,
   accuracyMeters: number,
-  maxAcceptableAccuracy = 50
+  maxAcceptableAccuracy = 25
 ): AdminCaptureEvaluation {
   const lat = Number(latitude.toFixed(6));
   const lon = Number(longitude.toFixed(6));
@@ -140,8 +167,22 @@ export function evaluateAdminCoordinateCapture(
     !Number.isFinite(latitude) ||
     !Number.isFinite(longitude) ||
     !Number.isFinite(accuracyMeters) ||
-    acc > maxAcceptableAccuracy
+    latitude < -90 ||
+    latitude > 90 ||
+    longitude < -180 ||
+    longitude > 180 ||
+    accuracyMeters < 0
   ) {
+    return {
+      accepted: false,
+      latitude: lat,
+      longitude: lon,
+      accuracyMeters: acc,
+      message: "Invalid GPS coordinates received. Please retry.",
+    };
+  }
+
+  if (acc > maxAcceptableAccuracy) {
     return {
       accepted: false,
       latitude: lat,

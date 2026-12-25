@@ -21,6 +21,13 @@ export function LocationVerifyCard({
     if (checking) return;
     setErrorMsg(null);
 
+    if (typeof window !== "undefined" && !window.isSecureContext) {
+      setErrorMsg(
+        "Location access requires a secure HTTPS connection. Please open the cafe link over HTTPS."
+      );
+      return;
+    }
+
     if (typeof navigator === "undefined" || !navigator.geolocation) {
       setErrorMsg(
         "Location services are not supported by your browser. Please use a modern mobile browser."
@@ -31,15 +38,27 @@ export function LocationVerifyCard({
     setChecking(true);
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
+        const { latitude, longitude, accuracy } = pos.coords;
+        if (
+          !Number.isFinite(latitude) ||
+          !Number.isFinite(longitude) ||
+          !Number.isFinite(accuracy) ||
+          latitude < -90 ||
+          latitude > 90 ||
+          longitude < -180 ||
+          longitude > 180 ||
+          accuracy < 0
+        ) {
+          setErrorMsg("Received invalid GPS coordinates from your device. Please retry.");
+          setChecking(false);
+          return;
+        }
+
         try {
           const res = await fetch("/api/location/verify", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              latitude: pos.coords.latitude,
-              longitude: pos.coords.longitude,
-              accuracy: pos.coords.accuracy,
-            }),
+            body: JSON.stringify({ latitude, longitude, accuracy }),
           });
           const json = await res.json();
           if (!res.ok || json.error) {
@@ -61,7 +80,7 @@ export function LocationVerifyCard({
         switch (geoErr.code) {
           case geoErr.PERMISSION_DENIED:
             setErrorMsg(
-              "Location permission was denied. Please allow location access in your browser settings and try again."
+              "Location access is blocked. Enable location permission in your browser settings."
             );
             break;
           case geoErr.POSITION_UNAVAILABLE:
@@ -91,9 +110,9 @@ export function LocationVerifyCard({
       <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-900">
         <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-700" />
         <div className="text-xs sm:text-sm">
-          <p className="font-bold">Location Verified</p>
+          <p className="font-bold">Location verified. You can now order.</p>
           <p className="text-emerald-800">
-            You are within the cafe ordering area (valid for 5 minutes).
+            Valid for 5 minutes for this table session.
           </p>
         </div>
       </div>
@@ -112,11 +131,11 @@ export function LocationVerifyCard({
         </div>
         <div className="min-w-0 flex-1">
           <h2 className="text-sm font-bold text-stone-900">
-            Confirm You Are at the Cafe
+            Verify your location to start ordering.
           </h2>
           <p className="mt-1 text-xs leading-relaxed text-stone-600">
-            To protect against remote orders, we check that you are near the cafe before
-            ordering. Your exact coordinates are not stored.
+            To prevent remote orders, we verify that you are near the cafe. Your exact
+            coordinates are never saved.
           </p>
         </div>
       </div>
@@ -142,7 +161,7 @@ export function LocationVerifyCard({
         ) : errorMsg ? (
           <>
             <RefreshCw className="h-4 w-4" />
-            <span>Try Again — Verify My Location</span>
+            <span>Retry Location</span>
           </>
         ) : (
           <>

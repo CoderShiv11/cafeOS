@@ -29,7 +29,7 @@ export async function POST(request: Request) {
     return jsonError(
       "Your table session has expired or is invalid. Please scan the table QR code again.",
       401,
-      "INVALID_SESSION"
+      "SESSION_EXPIRED"
     );
   }
 
@@ -45,7 +45,7 @@ export async function POST(request: Request) {
     return jsonError(
       "Invalid location coordinates. Please try again.",
       400,
-      "INVALID_COORDS"
+      "INVALID_COORDINATES"
     );
   }
 

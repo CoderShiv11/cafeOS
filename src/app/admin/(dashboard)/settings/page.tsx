@@ -49,10 +49,26 @@ export default function AdminSettingsPage() {
           });
         }
       },
-      () => {
-        setCaptureError(
-          "Could not read current location. Allow location permission and retry."
-        );
+      (geoErr) => {
+        switch (geoErr.code) {
+          case geoErr.PERMISSION_DENIED:
+            setCaptureError(
+              "Location permission denied. Allow location access in browser settings and retry."
+            );
+            break;
+          case geoErr.POSITION_UNAVAILABLE:
+            setCaptureError(
+              "Device location is unavailable. Turn on GPS / Location Services and retry."
+            );
+            break;
+          case geoErr.TIMEOUT:
+            setCaptureError(
+              "Location request timed out. Move near a window or outdoors and retry."
+            );
+            break;
+          default:
+            setCaptureError("Could not read current location. Please retry.");
+        }
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
     );
@@ -72,8 +88,29 @@ export default function AdminSettingsPage() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSaving(true);
     setMessage(null);
+
+    if (
+      settings.cafe_latitude !== null &&
+      (!Number.isFinite(settings.cafe_latitude) ||
+        settings.cafe_latitude < -90 ||
+        settings.cafe_latitude > 90)
+    ) {
+      setMessage("Cafe Latitude must be between -90 and 90.");
+      return;
+    }
+
+    if (
+      settings.cafe_longitude !== null &&
+      (!Number.isFinite(settings.cafe_longitude) ||
+        settings.cafe_longitude < -180 ||
+        settings.cafe_longitude > 180)
+    ) {
+      setMessage("Cafe Longitude must be between -180 and 180.");
+      return;
+    }
+
+    setSaving(true);
     try {
       const res = await fetch("/api/admin/settings", {
         method: "PATCH",
@@ -83,6 +120,27 @@ export default function AdminSettingsPage() {
       const json = await res.json();
       if (!res.ok) {
         setMessage(json.error?.message ?? "Failed to save settings");
+        return;
+      }
+
+      // Read back from Supabase to verify persisted coordinates match
+      const verifyRes = await fetch("/api/admin/settings", { cache: "no-store" });
+      const verifyJson = await verifyRes.json();
+      const persisted = verifyJson.data?.settings as CafeSettings | undefined;
+
+      if (persisted) {
+        setSettings(persisted);
+        const latMatches = persisted.cafe_latitude === (settings.cafe_latitude ?? null);
+        const lonMatches = persisted.cafe_longitude === (settings.cafe_longitude ?? null);
+        if (!latMatches || !lonMatches) {
+          setMessage("Warning: Saved coordinates did not match on read-back. Please retry.");
+          return;
+        }
+        setMessage(
+          persisted.cafe_latitude !== null && persisted.cafe_longitude !== null
+            ? `Settings saved and verified in database (${persisted.cafe_latitude}, ${persisted.cafe_longitude}).`
+            : "Settings saved successfully."
+        );
       } else {
         setSettings(json.data.settings);
         setMessage("Settings saved successfully.");
