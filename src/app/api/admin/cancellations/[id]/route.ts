@@ -1,0 +1,54 @@
+import { requireActiveAdmin } from "@/lib/security/admin-auth";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { reviewCancellationSchema } from "@/lib/validation/schemas";
+import { assertSameOrigin } from "@/lib/security/csrf";
+import { jsonOk, jsonError, mapRpcError } from "@/lib/http/response";
+
+export async function PATCH(
+  request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  if (!assertSameOrigin(request)) {
+    return jsonError("Invalid request origin", 403, "FORBIDDEN_ORIGIN");
+  }
+
+  const admin = await requireActiveAdmin();
+  if (!admin) return jsonError("Unauthorized", 401, "UNAUTHORIZED");
+
+  const { id } = await context.params;
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonError("Invalid JSON body", 400, "INVALID_JSON");
+  }
+
+  const parsed = reviewCancellationSchema.safeParse(body);
+  if (!parsed.success) {
+    return jsonError(
+      parsed.error.issues[0]?.message ?? "Invalid cancellation review payload",
+      400,
+      "VALIDATION_ERROR"
+    );
+  }
+
+  try {
+    const db = createSupabaseAdminClient();
+    const { data, error } = await db.rpc("review_cancellation_request", {
+      p_request_id: id,
+      p_decision: parsed.data.decision,
+      p_admin_id: admin.id,
+      p_note: parsed.data.note ?? null,
+    });
+
+    if (error) {
+      const mapped = mapRpcError(error);
+      return jsonError(mapped.message, mapped.status, mapped.code);
+    }
+
+    return jsonOk({ cancellationRequest: data });
+  } catch (err) {
+    console.error("Review cancellation error:", err);
+    return jsonError("Failed to review cancellation request", 500, "INTERNAL_ERROR");
+  }
+}

@@ -1,0 +1,33 @@
+name: Nightly PostgreSQL Backup
+
+on:
+  schedule:
+    # 20:30 UTC = 02:00 AM IST (Asia/Kolkata)
+    - cron: "30 20 * * *"
+  workflow_dispatch:
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+
+      - name: Dump and encrypt database
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          TIMESTAMP=$(date -u +"%Y%m%d-%H%M%S")
+          pg_dump "$SUPABASE_DB_URL" --no-owner --no-acl | gzip > "cafeos-${TIMESTAMP}.sql.gz"
+          openssl enc -aes-256-cbc -pbkdf2 -salt -in "cafeos-${TIMESTAMP}.sql.gz" -out "cafeos-${TIMESTAMP}.sql.gz.enc" -pass env:BACKUP_PASSPHRASE
+          rm -f "cafeos-${TIMESTAMP}.sql.gz"
+
+      - name: Upload encrypted backup artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cafeos-db-backup-${{ github.run_id }}
+          path: cafeos-*.sql.gz.enc
+          retention-days: 90

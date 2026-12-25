@@ -1,0 +1,128 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mockGetVerifiedSession = vi.fn();
+const mockRequireActiveAdmin = vi.fn();
+const mockRpc = vi.fn();
+
+vi.mock("@/lib/security/session", () => ({
+  getVerifiedOrderingSession: () => mockGetVerifiedSession(),
+}));
+
+vi.mock("@/lib/security/admin-auth", () => ({
+  requireActiveAdmin: () => mockRequireActiveAdmin(),
+}));
+
+vi.mock("@/lib/supabase/admin", () => ({
+  createSupabaseAdminClient: () => ({
+    rpc: mockRpc,
+  }),
+}));
+
+describe("API Authorization & Order Creation", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("rejects order creation without a verified table session", async () => {
+    mockGetVerifiedSession.mockResolvedValue(null);
+    const { POST } = await import("@/app/api/orders/route");
+    const req = new Request("http://localhost/api/orders", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "idempotency-key": "12345678-1234-1234-1234-123456789012",
+      },
+      body: JSON.stringify({
+        items: [{ menuItemId: "11111111-1111-1111-1111-111111111111", quantity: 1 }],
+      }),
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(401);
+  });
+
+  it("rejects order creation without Idempotency-Key", async () => {
+    mockGetVerifiedSession.mockResolvedValue({
+      sessionId: "sess-1",
+      tableId: "table-1",
+      tableNumber: "01",
+    });
+    const { POST } = await import("@/app/api/orders/route");
+    const req = new Request("http://localhost/api/orders", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        items: [{ menuItemId: "11111111-1111-1111-1111-111111111111", quantity: 1 }],
+      }),
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(400);
+  });
+
+  it("ignores client-supplied price/tableId and delegates to create_order_atomic", async () => {
+    mockGetVerifiedSession.mockResolvedValue({
+      sessionId: "sess-table-01",
+      tableId: "table-01-uuid",
+      tableNumber: "01",
+    });
+    mockRpc.mockResolvedValue({
+      data: {
+        orderId: "ord-1",
+        orderNumber: "ORD-20261225-0001",
+        tableNumber: "01",
+        status: "NEW",
+        paymentStatus: "UNPAID",
+        totalPaise: 15000,
+      },
+      error: null,
+    });
+
+    const { POST } = await import("@/app/api/orders/route");
+    const req = new Request("http://localhost/api/orders", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "idempotency-key": "idem-key-12345678",
+      },
+      body: JSON.stringify({
+        tableId: "table-02-hacked",
+        totalPaise: 1,
+        items: [
+          {
+            menuItemId: "11111111-1111-1111-1111-111111111111",
+            quantity: 2,
+            pricePaise: 1,
+          },
+        ],
+      }),
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(201);
+    expect(mockRpc).toHaveBeenCalledWith(
+      "create_order_atomic",
+      expect.objectContaining({
+        p_session_id: "sess-table-01",
+        p_idempotency_key: "idem-key-12345678",
+        p_items: [
+          {
+            menuItemId: "11111111-1111-1111-1111-111111111111",
+            quantity: 2,
+            specialInstructions: "",
+          },
+        ],
+      })
+    );
+  });
+
+  it("blocks anonymous users from marking orders paid", async () => {
+    mockRequireActiveAdmin.mockResolvedValue(null);
+    const { PATCH } = await import("@/app/api/admin/orders/[id]/payment/route");
+    const req = new Request("http://localhost/api/admin/orders/ord-1/payment", {
+      method: "PATCH",
+    });
+    const res = await PATCH(req, { params: Promise.resolve({ id: "ord-1" }) });
+    expect(res.status).toBe(401);
+  });
+});
