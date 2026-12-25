@@ -142,12 +142,12 @@ export function LocationVerifyCard({
         ) : errorMsg ? (
           <>
             <RefreshCw className="h-4 w-4" />
-            <span>Try Again — Use My Current Location</span>
+            <span>Try Again — Verify My Location</span>
           </>
         ) : (
           <>
             <MapPin className="h-4 w-4" />
-            <span>Use My Current Location</span>
+            <span>Verify My Location</span>
           </>
         )}
       </button>

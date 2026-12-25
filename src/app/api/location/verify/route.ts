@@ -2,7 +2,7 @@ import { getVerifiedOrderingSession } from "@/lib/security/session";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { locationVerifySchema } from "@/lib/validation/schemas";
 import { evaluateLocationEligibility } from "@/lib/business/location";
-import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
+import { checkPersistentRateLimit, getClientIp } from "@/lib/security/rate-limit";
 import { assertSameOrigin } from "@/lib/security/csrf";
 import { jsonOk, jsonError } from "@/lib/http/response";
 import type { CafeSettings } from "@/types/database";
@@ -15,7 +15,7 @@ export async function POST(request: Request) {
   }
 
   const ip = getClientIp(request);
-  const rl = checkRateLimit(`loc:${ip}`, 15, 60_000);
+  const rl = await checkPersistentRateLimit(`loc:${ip}`, 15, 60);
   if (!rl.allowed) {
     return jsonError(
       "Too many location verification attempts. Please wait a moment.",

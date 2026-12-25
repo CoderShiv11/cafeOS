@@ -1,3 +1,5 @@
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+
 interface Bucket {
   count: number;
   resetAt: number;
@@ -46,4 +48,29 @@ export function getClientIp(request: Request): string {
   const xff = request.headers.get("x-forwarded-for");
   if (xff) return xff.split(",")[0].trim();
   return "unknown";
+}
+
+export async function checkPersistentRateLimit(
+  key: string,
+  limit: number,
+  windowSeconds: number
+): Promise<RateLimitResult> {
+  try {
+    const db = createSupabaseAdminClient();
+    const { data, error } = await db.rpc("check_rate_limit", {
+      p_key: key,
+      p_limit: limit,
+      p_window_seconds: windowSeconds,
+    });
+    if (!error && data && typeof data.allowed === "boolean") {
+      return {
+        allowed: data.allowed,
+        remaining: Number(data.remaining ?? 0),
+        retryAfterSeconds: Number(data.retryAfterSeconds ?? 0),
+      };
+    }
+  } catch {
+    // Fallback to in-memory limiter if persistent RPC is unavailable (e.g. unit tests)
+  }
+  return checkRateLimit(key, limit, windowSeconds * 1000);
 }
