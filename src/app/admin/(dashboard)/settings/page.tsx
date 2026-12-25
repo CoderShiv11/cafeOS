@@ -1,7 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { MapPin, Save } from "lucide-react";
+import { MapPin, RefreshCw, Save } from "lucide-react";
+import {
+  evaluateAdminCoordinateCapture,
+  type AdminCaptureEvaluation,
+} from "@/lib/business/location";
 import type { CafeSettings } from "@/types/database";
 
 const WEEKDAYS = [
@@ -20,6 +24,39 @@ export default function AdminSettingsPage() {
   const [holidayLabel, setHolidayLabel] = useState("");
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [captureResult, setCaptureResult] = useState<AdminCaptureEvaluation | null>(null);
+  const [captureError, setCaptureError] = useState<string | null>(null);
+
+  const handleCaptureLocation = () => {
+    setCaptureError(null);
+    if (!navigator.geolocation) {
+      setCaptureError("Browser geolocation is unavailable on this device.");
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const evalResult = evaluateAdminCoordinateCapture(
+          pos.coords.latitude,
+          pos.coords.longitude,
+          pos.coords.accuracy
+        );
+        setCaptureResult(evalResult);
+        if (evalResult.accepted && settings) {
+          setSettings({
+            ...settings,
+            cafe_latitude: evalResult.latitude,
+            cafe_longitude: evalResult.longitude,
+          });
+        }
+      },
+      () => {
+        setCaptureError(
+          "Could not read current location. Allow location permission and retry."
+        );
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+    );
+  };
 
   useEffect(() => {
     fetch("/api/admin/settings", { cache: "no-store" })
@@ -169,31 +206,43 @@ export default function AdminSettingsPage() {
           </div>
           <button
             type="button"
-            onClick={() => {
-              if (!navigator.geolocation) {
-                setMessage("Browser geolocation is unavailable.");
-                return;
-              }
-              navigator.geolocation.getCurrentPosition(
-                (pos) => {
-                  setSettings({
-                    ...settings,
-                    cafe_latitude: Number(pos.coords.latitude.toFixed(6)),
-                    cafe_longitude: Number(pos.coords.longitude.toFixed(6)),
-                  });
-                  setMessage("Captured current device coordinates. Click Save Changes to apply.");
-                },
-                () => {
-                  setMessage("Could not read current location. Allow location permission and retry.");
-                },
-                { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-              );
-            }}
+            onClick={handleCaptureLocation}
             className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#e7e0d6] bg-[#faf7f2] px-3 py-1.5 text-xs font-semibold text-[#4a2c1d] hover:bg-[#f4efe6]"
           >
             <MapPin className="h-3.5 w-3.5" /> Use Current Location
           </button>
         </div>
+
+        {captureError && (
+          <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-900">
+            {captureError}
+          </div>
+        )}
+
+        {captureResult && (
+          <div
+            className={`rounded-xl border px-3.5 py-2.5 text-xs ${
+              captureResult.accepted
+                ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                : "border-amber-300 bg-amber-50 text-amber-950"
+            }`}
+          >
+            <p className="font-semibold">{captureResult.message}</p>
+            <p className="mt-1">
+              Lat: {captureResult.latitude} • Lon: {captureResult.longitude} • Accuracy: ±
+              {captureResult.accuracyMeters}m
+            </p>
+            {!captureResult.accepted && (
+              <button
+                type="button"
+                onClick={handleCaptureLocation}
+                className="mt-2 inline-flex items-center gap-1 rounded-lg border border-amber-400 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-950 hover:bg-amber-100"
+              >
+                <RefreshCw className="h-3 w-3" /> Retry Location Capture
+              </button>
+            )}
+          </div>
+        )}
 
         <label className="flex items-center justify-between text-sm">
           <span>Require Location Verification</span>

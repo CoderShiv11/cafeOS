@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  evaluateAdminCoordinateCapture,
   evaluateLocationEligibility,
   haversineDistanceMeters,
 } from "@/lib/business/location";
@@ -195,5 +196,89 @@ describe("POST /api/location/verify", () => {
     expect(expiresMs - before).toBeGreaterThan(4.5 * 60 * 1000);
     expect(expiresMs - before).toBeLessThanOrEqual(5.1 * 60 * 1000);
     expect(mockSessionUpdateEq2).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns 200 for valid coordinates with 20m accuracy", async () => {
+    mockGetVerifiedSession.mockResolvedValue({
+      sessionId: "sess-1",
+      tableId: "t-1",
+      tableNumber: "01",
+    });
+    const { POST } = await import("@/app/api/location/verify/route");
+    const req = new Request("http://localhost/api/location/verify", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ latitude: 28.613939, longitude: 77.209021, accuracy: 20 }),
+    });
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+  });
+
+  it("returns 422 POOR_ACCURACY for valid coordinates with 200m accuracy", async () => {
+    mockGetVerifiedSession.mockResolvedValue({
+      sessionId: "sess-1",
+      tableId: "t-1",
+      tableNumber: "01",
+    });
+    const { POST } = await import("@/app/api/location/verify/route");
+    const req = new Request("http://localhost/api/location/verify", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ latitude: 28.613939, longitude: 77.209021, accuracy: 200 }),
+    });
+    const res = await POST(req);
+    expect(res.status).toBe(422);
+    const json = await res.json();
+    expect(json.error.code).toBe("POOR_ACCURACY");
+  });
+
+  it("returns 422 POOR_ACCURACY (not INVALID_COORDS) when accuracy > 10,000m", async () => {
+    mockGetVerifiedSession.mockResolvedValue({
+      sessionId: "sess-1",
+      tableId: "t-1",
+      tableNumber: "01",
+    });
+    const { POST } = await import("@/app/api/location/verify/route");
+    const req = new Request("http://localhost/api/location/verify", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ latitude: 28.613939, longitude: 77.209021, accuracy: 25000 }),
+    });
+    const res = await POST(req);
+    expect(res.status).toBe(422);
+    const json = await res.json();
+    expect(json.error.code).toBe("POOR_ACCURACY");
+  });
+
+  it("returns 400 INVALID_COORDS for invalid latitude/longitude", async () => {
+    mockGetVerifiedSession.mockResolvedValue({
+      sessionId: "sess-1",
+      tableId: "t-1",
+      tableNumber: "01",
+    });
+    const { POST } = await import("@/app/api/location/verify/route");
+    const req = new Request("http://localhost/api/location/verify", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ latitude: 120, longitude: 200, accuracy: 15 }),
+    });
+    const res = await POST(req);
+    expect(res.status).toBe(400);
+    const json = await res.json();
+    expect(json.error.code).toBe("INVALID_COORDS");
+  });
+});
+
+describe("Admin coordinate capture evaluation", () => {
+  it("rejects poor accuracy (> 50m) without applying coordinates", () => {
+    const res = evaluateAdminCoordinateCapture(28.613939, 77.209021, 180);
+    expect(res.accepted).toBe(false);
+    expect(res.accuracyMeters).toBe(180);
+  });
+
+  it("accepts accurate coordinates (<= 50m)", () => {
+    const res = evaluateAdminCoordinateCapture(28.613939, 77.209021, 18);
+    expect(res.accepted).toBe(true);
+    expect(res.accuracyMeters).toBe(18);
   });
 });

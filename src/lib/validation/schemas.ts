@@ -73,7 +73,7 @@ const dayHoursSchema = z.object({
 export const locationVerifySchema = z.object({
   latitude: z.number().finite().min(-90).max(90),
   longitude: z.number().finite().min(-180).max(180),
-  accuracy: z.number().finite().min(0).max(10_000),
+  accuracy: z.number().finite().min(0).max(1_000_000),
 });
 
 export const cafeSettingsSchema = z.object({

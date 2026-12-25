@@ -117,3 +117,45 @@ export function evaluateLocationEligibility(
 
   return { ok: true, distanceMeters };
 }
+
+export interface AdminCaptureEvaluation {
+  accepted: boolean;
+  latitude: number;
+  longitude: number;
+  accuracyMeters: number;
+  message: string;
+}
+
+export function evaluateAdminCoordinateCapture(
+  latitude: number,
+  longitude: number,
+  accuracyMeters: number,
+  maxAcceptableAccuracy = 50
+): AdminCaptureEvaluation {
+  const lat = Number(latitude.toFixed(6));
+  const lon = Number(longitude.toFixed(6));
+  const acc = Math.round(accuracyMeters);
+
+  if (
+    !Number.isFinite(latitude) ||
+    !Number.isFinite(longitude) ||
+    !Number.isFinite(accuracyMeters) ||
+    acc > maxAcceptableAccuracy
+  ) {
+    return {
+      accepted: false,
+      latitude: lat,
+      longitude: lon,
+      accuracyMeters: acc,
+      message: `Captured coordinates (${lat}, ${lon}) have poor GPS accuracy (±${acc}m > ${maxAcceptableAccuracy}m). They were NOT applied. Please retry on a phone with GPS or enter your exact Google Maps pin.`,
+    };
+  }
+
+  return {
+    accepted: true,
+    latitude: lat,
+    longitude: lon,
+    accuracyMeters: acc,
+    message: `Captured coordinates (${lat}, ${lon}) with ±${acc}m accuracy. Click Save Changes to apply.`,
+  };
+}
