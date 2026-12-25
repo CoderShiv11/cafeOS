@@ -127,7 +127,12 @@ export async function POST(
     .single();
 
   if (insertErr || !qrRow) {
-    return jsonError("Failed to generate QR token", 500, "DB_ERROR");
+    console.error("Generate QR error:", insertErr);
+    return jsonError(
+      insertErr?.message ? `Failed to generate QR token: ${insertErr.message}` : "Failed to generate QR token",
+      500,
+      "DB_ERROR"
+    );
   }
 
   const origin =

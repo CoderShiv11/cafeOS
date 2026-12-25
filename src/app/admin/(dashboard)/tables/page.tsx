@@ -61,11 +61,17 @@ export default function AdminTablesPage() {
   };
 
   const toggleTableActive = async (table: TableWithQr) => {
-    await fetch("/api/admin/tables", {
+    setErrorMsg(null);
+    const res = await fetch("/api/admin/tables", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: table.id, is_active: !table.is_active }),
     });
+    const json = await res.json();
+    if (!res.ok) {
+      setErrorMsg(json.error?.message ?? "Failed to update table status");
+      return;
+    }
     await loadTables();
   };
 
