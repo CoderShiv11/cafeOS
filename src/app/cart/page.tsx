@@ -13,7 +13,6 @@ import {
   Trash2,
 } from "lucide-react";
 import { useCart } from "@/components/customer/CartContext";
-import { LocationVerifyCard } from "@/components/customer/LocationVerifyCard";
 import { FoodImage } from "@/components/ui/FoodImage";
 import { formatPaise } from "@/lib/business/money";
 
@@ -23,8 +22,6 @@ export default function CartPage() {
   const [tableLabel, setTableLabel] = useState<string | null>(null);
   const [canOrder, setCanOrder] = useState<boolean>(true);
   const [closedMsg, setClosedMsg] = useState<string | null>(null);
-  const [locationRequired, setLocationRequired] = useState<boolean>(true);
-  const [locationVerified, setLocationVerified] = useState<boolean>(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -50,10 +47,6 @@ export default function CartPage() {
           if (!json.data.openStatus.canOrder) {
             setClosedMsg(json.data.openStatus.message);
           }
-        }
-        if (json.data?.locationVerification) {
-          setLocationRequired(Boolean(json.data.locationVerification.required));
-          setLocationVerified(Boolean(json.data.locationVerification.verified));
         }
       })
       .catch(() => {});
@@ -82,9 +75,6 @@ export default function CartPage() {
 
       const json = await res.json();
       if (!res.ok || json.error) {
-        if (json.error?.code === "LOCATION_NOT_VERIFIED") {
-          setLocationVerified(false);
-        }
         setErrorMsg(json.error?.message ?? "Could not place order. Please try again.");
         if (res.status >= 400 && res.status < 500) {
           idempotencyKeyRef.current = crypto.randomUUID();
@@ -242,27 +232,9 @@ export default function CartPage() {
             </p>
           </div>
 
-          {tableLabel && locationRequired && (
-            <div className="mt-4">
-              <LocationVerifyCard
-                compact
-                verified={locationVerified}
-                onVerified={() => {
-                  setLocationVerified(true);
-                  setErrorMsg(null);
-                }}
-              />
-            </div>
-          )}
-
           <button
             type="button"
-            disabled={
-              submitting ||
-              !tableLabel ||
-              !canOrder ||
-              (locationRequired && !locationVerified)
-            }
+            disabled={submitting || !tableLabel || !canOrder}
             onClick={handlePlaceOrder}
             className="mt-5 flex min-h-[50px] w-full items-center justify-center gap-2 rounded-xl bg-[#4a2c1d] py-3.5 text-base font-semibold text-white shadow-sm transition hover:bg-[#382014] active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-stone-300"
           >

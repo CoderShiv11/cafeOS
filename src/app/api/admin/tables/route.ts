@@ -22,6 +22,13 @@ export async function GET() {
         is_active,
         created_at,
         revoked_at
+      ),
+      ordering_sessions (
+        id,
+        is_active,
+        created_at,
+        expires_at,
+        last_seen_at
       )
     `
     )

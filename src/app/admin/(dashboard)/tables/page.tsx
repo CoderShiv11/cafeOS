@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Ban, Download, Eye, Plus, Printer, QrCode, RefreshCw, Trash2 } from "lucide-react";
+import { Ban, Download, Eye, Plus, Printer, QrCode, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
 
 interface TableWithQr {
   id: string;
@@ -12,6 +12,13 @@ interface TableWithQr {
     id: string;
     is_active: boolean;
     created_at: string;
+  }[];
+  ordering_sessions?: {
+    id: string;
+    is_active: boolean;
+    created_at: string;
+    expires_at: string;
+    last_seen_at: string;
   }[];
 }
 
@@ -105,6 +112,26 @@ export default function AdminTablesPage() {
     await loadTables();
   };
 
+  const handleResetSession = async (table: TableWithQr) => {
+    if (
+      !window.confirm(
+        `Close active ordering session for "${table.display_name}"? The current customer will no longer be able to place orders, and the next scan will claim the table.`
+      )
+    ) {
+      return;
+    }
+    setErrorMsg(null);
+    const res = await fetch(`/api/admin/tables/${table.id}/session/reset`, {
+      method: "POST",
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      setErrorMsg(json.error?.message ?? "Failed to reset table session");
+      return;
+    }
+    await loadTables();
+  };
+
   const handleDeactivateQr = async (table: TableWithQr) => {
     if (
       !window.confirm(
@@ -189,6 +216,10 @@ export default function AdminTablesPage() {
       <div className="no-print grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {tables.map((t) => {
           const activeQr = t.table_qr_tokens?.find((q) => q.is_active);
+          const nowMs = Date.now();
+          const activeSession = t.ordering_sessions?.find(
+            (s) => s.is_active && new Date(s.expires_at).getTime() > nowMs
+          );
           return (
             <div
               key={t.id}
@@ -211,16 +242,43 @@ export default function AdminTablesPage() {
                 </button>
               </div>
 
-              <div className="text-xs text-stone-600">
-                QR Status:{" "}
-                {activeQr ? (
-                  <span className="font-semibold text-emerald-700">Active (Permanent)</span>
-                ) : t.table_qr_tokens && t.table_qr_tokens.length > 0 ? (
-                  <span className="font-semibold text-rose-700">Inactive (Deactivated)</span>
-                ) : (
-                  <span className="font-semibold text-amber-800">Not Generated</span>
-                )}
+              <div className="space-y-1 text-xs text-stone-600">
+                <div>
+                  QR Status:{" "}
+                  {activeQr ? (
+                    <span className="font-semibold text-emerald-700">Active (Permanent)</span>
+                  ) : t.table_qr_tokens && t.table_qr_tokens.length > 0 ? (
+                    <span className="font-semibold text-rose-700">Inactive (Deactivated)</span>
+                  ) : (
+                    <span className="font-semibold text-amber-800">Not Generated</span>
+                  )}
+                </div>
+                <div>
+                  Table Session:{" "}
+                  {activeSession ? (
+                    <span className="font-semibold text-amber-800">
+                      Occupied (since{" "}
+                      {new Date(activeSession.created_at).toLocaleTimeString("en-IN", {
+                        timeZone: "Asia/Kolkata",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                      )
+                    </span>
+                  ) : (
+                    <span className="font-semibold text-emerald-700">Available</span>
+                  )}
+                </div>
               </div>
+
+              {activeSession && (
+                <button
+                  onClick={() => handleResetSession(t)}
+                  className="flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-950 hover:bg-amber-100"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" /> Close / Reset Session
+                </button>
+              )}
 
               <div className="flex flex-wrap gap-2">
                 {activeQr && (

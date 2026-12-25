@@ -34,11 +34,7 @@ export interface CafeSettings {
   is_accepting_orders: boolean;
   weekly_hours: Record<string, DayHours>;
   holidays: HolidayEntry[];
-  cafe_latitude: number | null;
-  cafe_longitude: number | null;
-  allowed_radius_meters: number;
-  max_location_accuracy_meters: number;
-  require_location_verification: boolean;
+  session_ttl_minutes: number;
   updated_at: string;
 }
 

@@ -31,11 +31,6 @@ export default async function MenuPage() {
     ? evaluateCafeOpenStatus(settings as CafeSettings)
     : null;
 
-  const requireLocation = Boolean(settings?.require_location_verification ?? true);
-  const locationVerified = session
-    ? !requireLocation || session.locationVerified
-    : false;
-
   return (
     <MenuClient
       categories={categories ?? []}
@@ -48,11 +43,6 @@ export default async function MenuPage() {
             }
           : null
       }
-      locationVerification={{
-        required: requireLocation,
-        verified: locationVerified,
-        expiresAt: session?.locationVerifiedUntil ?? null,
-      }}
       cafe={
         settings
           ? {

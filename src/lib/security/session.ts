@@ -8,7 +8,6 @@ import {
 } from "@/lib/security/tokens";
 
 export const ORDER_SESSION_COOKIE = "cafe_order_session";
-const SESSION_TTL_MS = 4 * 60 * 60 * 1000; // 4 hours
 
 export interface VerifiedOrderingSession {
   sessionId: string;
@@ -17,63 +16,95 @@ export interface VerifiedOrderingSession {
   tableDisplayName: string;
   qrTokenId: string;
   expiresAt: string;
-  locationVerified: boolean;
-  locationVerifiedUntil: string | null;
 }
 
-export async function createOrderingSessionForQr(rawQrToken: string): Promise<{
-  session: VerifiedOrderingSession;
-  signedCookieValue: string;
-  expiresAt: Date;
-} | null> {
+export type ClaimTableResult =
+  | {
+      status: "CLAIMED" | "EXISTING_OWNER";
+      session: VerifiedOrderingSession;
+      signedCookieValue?: string;
+      expiresAt: Date;
+    }
+  | {
+      status: "TABLE_ALREADY_IN_USE" | "INVALID_QR" | "INACTIVE_TABLE";
+      message: string;
+    };
+
+export async function createOrderingSessionForQr(
+  rawQrToken: string
+): Promise<ClaimTableResult> {
   const adminDb = createSupabaseAdminClient();
   const tokenHash = sha256Hex(rawQrToken);
 
-  const { data: qrRow, error: qrErr } = await adminDb
-    .from("table_qr_tokens")
-    .select("id, table_id, is_active, cafe_tables!inner(id, table_number, display_name, is_active)")
-    .eq("token_hash", tokenHash)
-    .eq("is_active", true)
-    .maybeSingle();
+  // If the same customer device already holds the active session for this exact QR, keep it
+  const existingSession = await getVerifiedOrderingSession();
+  if (existingSession) {
+    const { data: qrCheck } = await adminDb
+      .from("table_qr_tokens")
+      .select("id")
+      .eq("token_hash", tokenHash)
+      .eq("is_active", true)
+      .maybeSingle();
 
-  if (qrErr || !qrRow) return null;
-
-  const table = Array.isArray(qrRow.cafe_tables)
-    ? qrRow.cafe_tables[0]
-    : qrRow.cafe_tables;
-
-  if (!table || !table.is_active) return null;
+    if (qrCheck && qrCheck.id === existingSession.qrTokenId) {
+      return {
+        status: "EXISTING_OWNER",
+        session: existingSession,
+        expiresAt: new Date(existingSession.expiresAt),
+      };
+    }
+  }
 
   const rawSessionToken = generateSecureToken(32);
   const sessionTokenHash = sha256Hex(rawSessionToken);
-  const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
 
-  const { data: sessionRow, error: sessErr } = await adminDb
-    .from("ordering_sessions")
-    .insert({
-      table_id: table.id,
-      qr_token_id: qrRow.id,
-      session_token_hash: sessionTokenHash,
-      is_active: true,
-      expires_at: expiresAt.toISOString(),
-    })
-    .select("id, expires_at")
-    .single();
+  const { data, error } = await adminDb.rpc("claim_table_session_atomic", {
+    p_token_hash: tokenHash,
+    p_session_token_hash: sessionTokenHash,
+  });
 
-  if (sessErr || !sessionRow) {
-    throw new Error("Failed to create ordering session");
+  if (error) {
+    const msg = error.message ?? "";
+    if (msg.includes("TABLE_ALREADY_IN_USE")) {
+      return {
+        status: "TABLE_ALREADY_IN_USE",
+        message:
+          "This table is already being used for ordering. Please contact the cafe staff if you need assistance.",
+      };
+    }
+    if (msg.includes("INACTIVE_TABLE")) {
+      return {
+        status: "INACTIVE_TABLE",
+        message: "This table is currently inactive. Please ask staff for assistance.",
+      };
+    }
+    if (msg.includes("INVALID_QR")) {
+      return {
+        status: "INVALID_QR",
+        message:
+          "This table QR code is invalid or has been deactivated. Please ask staff for assistance.",
+      };
+    }
+    if (error.code === "23505") {
+      return {
+        status: "TABLE_ALREADY_IN_USE",
+        message:
+          "This table is already being used for ordering. Please contact the cafe staff if you need assistance.",
+      };
+    }
+    throw new Error("Failed to claim table session");
   }
 
+  const expiresAt = new Date(data.expiresAt);
   return {
+    status: "CLAIMED",
     session: {
-      sessionId: sessionRow.id,
-      tableId: table.id,
-      tableNumber: table.table_number,
-      tableDisplayName: table.display_name,
-      qrTokenId: qrRow.id,
-      expiresAt: sessionRow.expires_at,
-      locationVerified: false,
-      locationVerifiedUntil: null,
+      sessionId: data.sessionId,
+      tableId: data.tableId,
+      tableNumber: data.tableNumber,
+      tableDisplayName: data.tableDisplayName,
+      qrTokenId: data.qrTokenId,
+      expiresAt: data.expiresAt,
     },
     signedCookieValue: signSessionToken(rawSessionToken),
     expiresAt,
@@ -94,7 +125,7 @@ export async function getVerifiedOrderingSession(): Promise<VerifiedOrderingSess
   const { data, error } = await adminDb
     .from("ordering_sessions")
     .select(
-      "id, table_id, qr_token_id, is_active, expires_at, location_verified_until, cafe_tables!inner(table_number, display_name, is_active), table_qr_tokens!inner(is_active)"
+      "id, table_id, qr_token_id, is_active, expires_at, cafe_tables!inner(table_number, display_name, is_active), table_qr_tokens!inner(is_active)"
     )
     .eq("session_token_hash", sessionHash)
     .eq("is_active", true)
@@ -112,18 +143,10 @@ export async function getVerifiedOrderingSession(): Promise<VerifiedOrderingSess
 
   if (!table?.is_active || !qr?.is_active) return null;
 
-  // Touch last_seen_at asynchronously (non-blocking)
   void adminDb
     .from("ordering_sessions")
     .update({ last_seen_at: new Date().toISOString() })
     .eq("id", data.id);
-
-  const verifiedUntil = data.location_verified_until
-    ? new Date(data.location_verified_until)
-    : null;
-  const locationVerified = Boolean(
-    verifiedUntil && verifiedUntil.getTime() > Date.now()
-  );
 
   return {
     sessionId: data.id,
@@ -132,8 +155,6 @@ export async function getVerifiedOrderingSession(): Promise<VerifiedOrderingSess
     tableDisplayName: table.display_name,
     qrTokenId: data.qr_token_id,
     expiresAt: data.expires_at,
-    locationVerified,
-    locationVerifiedUntil: data.location_verified_until ?? null,
   };
 }
 

@@ -1,10 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { AlertTriangle, CheckCircle2, Clock, Loader2, UtensilsCrossed } from "lucide-react";
-import { LocationVerifyCard } from "@/components/customer/LocationVerifyCard";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  Loader2,
+  Lock,
+  UtensilsCrossed,
+} from "lucide-react";
 
 interface VerifyResult {
   tableNumber: string;
@@ -16,20 +21,16 @@ interface VerifyResult {
     message: string;
     nextOpeningText: string | null;
   } | null;
-  locationVerification?: {
-    required: boolean;
-    verified: boolean;
-    expiresAt: string | null;
-  };
 }
 
 export default function QrLandingPage() {
   const params = useParams<{ token: string }>();
   const router = useRouter();
-  const [status, setStatus] = useState<"loading" | "valid" | "invalid">("loading");
+  const [status, setStatus] = useState<
+    "loading" | "valid" | "in_use" | "invalid"
+  >("loading");
   const [errorMsg, setErrorMsg] = useState("");
   const [info, setInfo] = useState<VerifyResult | null>(null);
-  const [locationVerified, setLocationVerified] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -44,6 +45,11 @@ export default function QrLandingPage() {
         if (!active) return;
 
         if (!res.ok || json.error) {
+          if (json.error?.code === "TABLE_ALREADY_IN_USE") {
+            setStatus("in_use");
+            setErrorMsg(json.error.message);
+            return;
+          }
           setStatus("invalid");
           setErrorMsg(
             json.error?.message ?? "This QR code is invalid or deactivated."
@@ -52,7 +58,6 @@ export default function QrLandingPage() {
         }
 
         setInfo(json.data);
-        setLocationVerified(Boolean(json.data?.locationVerification?.verified));
         setStatus("valid");
       } catch {
         if (!active) return;
@@ -77,6 +82,28 @@ export default function QrLandingPage() {
     );
   }
 
+  if (status === "in_use") {
+    return (
+      <main className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center px-6 text-center">
+        <div className="rounded-2xl border border-[#e7e0d6] bg-white p-6 shadow-sm">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-amber-100 text-amber-900">
+            <Lock className="h-7 w-7" />
+          </div>
+          <h1 className="mt-4 text-xl font-bold text-stone-900">
+            Table Already In Use
+          </h1>
+          <p className="mt-2.5 text-sm leading-relaxed text-stone-700">
+            Someone has already started ordering from this table. Only one customer can
+            place orders at a time.
+          </p>
+          <p className="mt-4 rounded-xl bg-[#faf7f2] px-4 py-3 text-xs font-medium text-stone-600">
+            Please contact cafe staff if you need assistance.
+          </p>
+        </div>
+      </main>
+    );
+  }
+
   if (status === "invalid" || !info) {
     return (
       <main className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center px-6 text-center">
@@ -93,7 +120,6 @@ export default function QrLandingPage() {
   }
 
   const canOrder = info.openStatus?.canOrder ?? false;
-  const locationRequired = Boolean(info.locationVerification?.required);
 
   return (
     <main className="mx-auto flex min-h-screen max-w-md flex-col justify-between px-5 py-10">
@@ -113,13 +139,13 @@ export default function QrLandingPage() {
         <div className="rounded-2xl border border-[#e7e0d6] bg-white p-6 shadow-sm">
           <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
             <CheckCircle2 className="h-3.5 w-3.5" />
-            <span>Table Verified</span>
+            <span>Table Verified • Exclusive Ordering Session</span>
           </div>
           <p className="mt-3 text-3xl font-bold tracking-tight text-stone-900">
             {info.tableDisplayName}
           </p>
           <p className="mt-1 text-xs text-stone-500">
-            Table #{info.tableNumber} • Session bound to this table
+            Table #{info.tableNumber} • Session bound to your device
           </p>
         </div>
 
@@ -141,36 +167,15 @@ export default function QrLandingPage() {
             </div>
           </div>
         )}
-
-        {locationRequired && (
-          <LocationVerifyCard
-            verified={locationVerified}
-            onVerified={() => setLocationVerified(true)}
-          />
-        )}
       </div>
 
       <div className="space-y-3 pt-8">
         <button
-          disabled={locationRequired && !locationVerified}
           onClick={() => router.push("/menu")}
-          className="min-h-[48px] w-full rounded-xl bg-[#4a2c1d] px-5 py-3.5 text-base font-semibold text-white shadow-sm transition hover:bg-[#382014] active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-stone-300"
+          className="min-h-[48px] w-full rounded-xl bg-[#4a2c1d] px-5 py-3.5 text-base font-semibold text-white shadow-sm transition hover:bg-[#382014] active:scale-[0.99]"
         >
           View Digital Menu
         </button>
-        {locationRequired && !locationVerified && (
-          <div className="text-center space-y-1">
-            <p className="text-xs text-stone-500">
-              Tap &ldquo;Verify My Location&rdquo; above to unlock ordering
-            </p>
-            <Link
-              href="/menu"
-              className="inline-block text-xs font-semibold text-[#4a2c1d] underline"
-            >
-              Browse Menu (View Only)
-            </Link>
-          </div>
-        )}
         <p className="text-center text-xs text-stone-500">
           No login required • Pay at counter after ordering
         </p>

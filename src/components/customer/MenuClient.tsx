@@ -13,7 +13,6 @@ import {
   X,
 } from "lucide-react";
 import { useCart } from "@/components/customer/CartContext";
-import { LocationVerifyCard } from "@/components/customer/LocationVerifyCard";
 import { FoodImage } from "@/components/ui/FoodImage";
 import { useToast } from "@/components/ui/ToastProvider";
 import { formatPaise } from "@/lib/business/money";
@@ -51,11 +50,6 @@ export interface MenuPageInitialData {
     message: string;
     nextOpeningText: string | null;
   } | null;
-  locationVerification: {
-    required: boolean;
-    verified: boolean;
-    expiresAt: string | null;
-  };
 }
 
 export function MenuClient({
@@ -64,7 +58,6 @@ export function MenuClient({
   session: verifiedTable,
   cafe,
   openStatus,
-  locationVerification,
 }: MenuPageInitialData) {
   const { items: cartItems, totalItems, totalPaise, addItem, updateQuantity } = useCart();
   const { showToast } = useToast();
@@ -73,9 +66,6 @@ export function MenuClient({
   const [activeItem, setActiveItem] = useState<MenuItemDto | null>(null);
   const [modalQty, setModalQty] = useState(1);
   const [modalNotes, setModalNotes] = useState("");
-  const [locationVerified, setLocationVerified] = useState(
-    locationVerification.verified
-  );
 
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -125,9 +115,7 @@ export function MenuClient({
     setActiveItem(null);
   };
 
-  const canOrder =
-    (openStatus?.canOrder ?? false) &&
-    (!locationVerification.required || locationVerified);
+  const canOrder = openStatus?.canOrder ?? false;
 
   return (
     <div className="min-h-screen pb-28">
@@ -233,19 +221,6 @@ export function MenuClient({
             </div>
           </div>
         )}
-
-        {verifiedTable &&
-          locationVerification.required &&
-          !locationVerified && (
-            <LocationVerifyCard
-              compact
-              verified={locationVerified}
-              onVerified={() => {
-                setLocationVerified(true);
-                showToast("Location verified! You can now add items and order.", "success");
-              }}
-            />
-          )}
       </div>
 
       {/* Menu Grid */}

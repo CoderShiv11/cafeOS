@@ -36,13 +36,20 @@ export async function POST(request: Request) {
   }
 
   try {
-    const created = await createOrderingSessionForQr(parsed.data.token);
-    if (!created) {
-      return jsonError(
-        "This table QR code is invalid or has been deactivated. Please ask staff for assistance.",
-        401,
-        "INVALID_QR"
-      );
+    const result = await createOrderingSessionForQr(parsed.data.token);
+
+    if (result.status === "TABLE_ALREADY_IN_USE") {
+      return jsonError(result.message, 409, "TABLE_ALREADY_IN_USE");
+    }
+    if (result.status === "INACTIVE_TABLE") {
+      return jsonError(result.message, 403, "INACTIVE_TABLE");
+    }
+    if (result.status === "INVALID_QR") {
+      return jsonError(result.message, 401, "INVALID_QR");
+    }
+
+    if (result.status !== "CLAIMED" && result.status !== "EXISTING_OWNER") {
+      return jsonError("Could not verify QR code", 500, "INTERNAL_ERROR");
     }
 
     const db = createSupabaseAdminClient();
@@ -56,29 +63,24 @@ export async function POST(request: Request) {
       ? evaluateCafeOpenStatus(settings as CafeSettings)
       : null;
 
-    const requireLocation = Boolean(settings?.require_location_verification ?? true);
-
     const response = NextResponse.json({
       data: {
-        tableNumber: created.session.tableNumber,
-        tableDisplayName: created.session.tableDisplayName,
-        expiresAt: created.session.expiresAt,
+        tableNumber: result.session.tableNumber,
+        tableDisplayName: result.session.tableDisplayName,
+        expiresAt: result.session.expiresAt,
         cafeName: settings?.cafe_name ?? "OTOSolutions Cafe",
         openStatus,
-        locationVerification: {
-          required: requireLocation,
-          verified: !requireLocation,
-          expiresAt: null,
-        },
       },
       error: null,
     });
 
-    response.cookies.set(
-      ORDER_SESSION_COOKIE,
-      created.signedCookieValue,
-      getSessionCookieOptions(created.expiresAt)
-    );
+    if (result.signedCookieValue) {
+      response.cookies.set(
+        ORDER_SESSION_COOKIE,
+        result.signedCookieValue,
+        getSessionCookieOptions(result.expiresAt)
+      );
+    }
 
     return response;
   } catch (err) {

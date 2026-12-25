@@ -66,11 +66,7 @@ export async function PATCH(request: Request) {
       is_accepting_orders: parsed.data.is_accepting_orders,
       weekly_hours: parsed.data.weekly_hours,
       holidays: parsed.data.holidays,
-      cafe_latitude: parsed.data.cafe_latitude ?? null,
-      cafe_longitude: parsed.data.cafe_longitude ?? null,
-      allowed_radius_meters: parsed.data.allowed_radius_meters,
-      max_location_accuracy_meters: parsed.data.max_location_accuracy_meters,
-      require_location_verification: parsed.data.require_location_verification,
+      session_ttl_minutes: parsed.data.session_ttl_minutes,
     })
     .eq("id", true)
     .select("*")

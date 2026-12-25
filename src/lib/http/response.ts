@@ -25,10 +25,8 @@ export function mapRpcError(err: { message?: string }): {
     case "INVALID_SESSION":
     case "INACTIVE_TABLE":
       return { message: cleanMsg, status: 401, code };
-    case "LOCATION_NOT_VERIFIED":
-      return { message: cleanMsg, status: 403, code };
-    case "LOCATION_NOT_CONFIGURED":
-      return { message: cleanMsg, status: 503, code };
+    case "TABLE_ALREADY_IN_USE":
+      return { message: cleanMsg, status: 409, code };
     case "CAFE_CLOSED":
     case "ORDERS_PAUSED":
     case "ITEM_UNAVAILABLE":

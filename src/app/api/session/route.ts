@@ -20,11 +20,6 @@ export async function GET() {
       ? evaluateCafeOpenStatus(settings as CafeSettings)
       : null;
 
-    const requireLocation = Boolean(settings?.require_location_verification ?? true);
-    const locationVerified = session
-      ? !requireLocation || session.locationVerified
-      : false;
-
     return jsonOk({
       session: session
         ? {
@@ -33,11 +28,6 @@ export async function GET() {
             expiresAt: session.expiresAt,
           }
         : null,
-      locationVerification: {
-        required: requireLocation,
-        verified: locationVerified,
-        expiresAt: session?.locationVerifiedUntil ?? null,
-      },
       cafe: settings
         ? {
             cafeName: settings.cafe_name,

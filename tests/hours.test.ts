@@ -24,11 +24,7 @@ function makeSettings(overrides: Partial<CafeSettings> = {}): CafeSettings {
       "6": { ...defaultDay },
     },
     holidays: [],
-    cafe_latitude: null,
-    cafe_longitude: null,
-    allowed_radius_meters: 100,
-    max_location_accuracy_meters: 50,
-    require_location_verification: true,
+    session_ttl_minutes: 240,
     updated_at: "2026-01-01T00:00:00Z",
     ...overrides,
   };
