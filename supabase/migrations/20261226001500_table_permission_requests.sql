@@ -26,11 +26,13 @@ CREATE INDEX IF NOT EXISTS idx_table_permission_requests_status_created
 ALTER TABLE public.table_permission_requests ENABLE ROW LEVEL SECURITY;
 
 -- Zero anon policies; only active authenticated admins (or service_role) can read/update
+DROP POLICY IF EXISTS "Admins can read table_permission_requests" ON public.table_permission_requests;
 CREATE POLICY "Admins can read table_permission_requests"
   ON public.table_permission_requests FOR SELECT
   TO authenticated
   USING (public.is_active_admin());
 
+DROP POLICY IF EXISTS "Admins can update table_permission_requests" ON public.table_permission_requests;
 CREATE POLICY "Admins can update table_permission_requests"
   ON public.table_permission_requests FOR UPDATE
   TO authenticated
