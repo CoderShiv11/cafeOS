@@ -55,11 +55,31 @@ export async function POST(request: Request) {
     const db = createSupabaseAdminClient();
     const nowIso = new Date().toISOString();
 
-    const { data: sessionRow, error: sessErr } = await db
-      .from("ordering_sessions")
-      .select("id, is_active, expires_at, approved_session, approved_at")
-      .eq("id", session.sessionId)
-      .maybeSingle();
+    const [{ data: sessionRow, error: sessErr }, { data: settings }] =
+      await Promise.all([
+        db
+          .from("ordering_sessions")
+          .select("id, is_active, expires_at, approved_session, approved_at")
+          .eq("id", session.sessionId)
+          .maybeSingle(),
+        db
+          .from("cafe_settings")
+          .select("is_accepting_orders, is_temporarily_closed")
+          .eq("id", true)
+          .maybeSingle(),
+      ]);
+
+    if (
+      !settings ||
+      !settings.is_accepting_orders ||
+      settings.is_temporarily_closed
+    ) {
+      return jsonError(
+        "Cafe is currently not accepting orders.",
+        403,
+        "ORDERS_PAUSED"
+      );
+    }
 
     if (
       sessErr ||

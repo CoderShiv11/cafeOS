@@ -3,6 +3,7 @@ import { requireActiveAdmin } from "@/lib/security/admin-auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { tableSchema } from "@/lib/validation/schemas";
 import { assertSameOrigin } from "@/lib/security/csrf";
+import { logAdminAction } from "@/lib/security/audit-log";
 import { jsonOk, jsonError } from "@/lib/http/response";
 
 export const dynamic = "force-dynamic";
@@ -61,12 +62,13 @@ export async function POST(request: Request) {
     return jsonError("Failed to create table", 500, "DB_ERROR");
   }
 
-  await db.from("admin_activity_logs").insert({
-    admin_id: admin.id,
+  await logAdminAction({
+    adminId: admin.id,
     action: "CREATE_TABLE",
-    entity_type: "cafe_table",
-    entity_id: data.id,
-    metadata: { table_number: data.table_number },
+    entityType: "cafe_table",
+    entityId: data.id,
+    details: { table_number: data.table_number },
+    request,
   });
 
   return jsonOk({ table: data }, 201);
@@ -103,12 +105,13 @@ export async function PATCH(request: Request) {
       .eq("is_active", true);
   }
 
-  await db.from("admin_activity_logs").insert({
-    admin_id: admin.id,
+  await logAdminAction({
+    adminId: admin.id,
     action: "UPDATE_TABLE",
-    entity_type: "cafe_table",
-    entity_id: id,
-    metadata: fields,
+    entityType: "cafe_table",
+    entityId: id,
+    details: fields,
+    request,
   });
 
   return jsonOk({ table: data });
@@ -121,7 +124,9 @@ export async function DELETE(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const id = searchParams.get("id");
-  if (!id) return jsonError("Missing table id", 400, "VALIDATION_ERROR");
+  if (!id || !z.string().uuid().safeParse(id).success) {
+    return jsonError("Invalid or missing table id", 400, "VALIDATION_ERROR");
+  }
 
   const db = createSupabaseAdminClient();
   const { count } = await db
@@ -142,11 +147,12 @@ export async function DELETE(request: Request) {
     return jsonError("Failed to delete table", 500, "DB_ERROR");
   }
 
-  await db.from("admin_activity_logs").insert({
-    admin_id: admin.id,
+  await logAdminAction({
+    adminId: admin.id,
     action: "DELETE_TABLE",
-    entity_type: "cafe_table",
-    entity_id: id,
+    entityType: "cafe_table",
+    entityId: id,
+    request,
   });
 
   return jsonOk({ deleted: true });

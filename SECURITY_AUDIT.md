@@ -35,5 +35,7 @@
    - [ ] `decide_permission_request` RPC updates atomically only when `status = 'pending' AND expires_at > now()`, preventing double-accept races.
    - [ ] `order_rate_limits` migration (`20261226001200_order_rate_limits_and_location_log.sql`) applied with RLS enabled and `check_order_rate_limit` restricted to `service_role`.
    - [ ] Per-session (`ORDER_RATE_LIMIT_PER_SESSION`, default 5/60m), per-device (10/60m), and per-IP (30/60m orders & permission requests) atomic limits return `429` with `Retry-After`.
-   - [ ] Raw client IPs are never stored; only `client_ip_hash` is recorded.
+   - [ ] Raw client IPs are never stored; only `client_ip_hash` is recorded (`getClientIp()` prioritizes `cf-connecting-ip`, `x-nf-client-connection-ip`, and only reads `x-forwarded-for` when `TRUST_PROXY_HOPS=true`).
+   - [ ] Admin dashboard receives `table_permission_requests` via Supabase Realtime + 3s polling fallback; customer status polls `GET /api/permission-requests/current` every 3s.
    - [ ] Staff confirmation screen still requires manual confirmation for every order (`NEW` -> `ACCEPTED`).
+   - **Known limitations**: Staff can approve without physically checking the table; approvals may be delayed during rush hours; anyone who can see/copy the table QR code and gets approved can still order; cookie + user-agent is an abuse signal, not physical device proof.

@@ -3,6 +3,7 @@ import { requireActiveAdmin } from "@/lib/security/admin-auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { categorySchema } from "@/lib/validation/schemas";
 import { assertSameOrigin } from "@/lib/security/csrf";
+import { logAdminAction } from "@/lib/security/audit-log";
 import { jsonOk, jsonError } from "@/lib/http/response";
 
 export const dynamic = "force-dynamic";
@@ -45,12 +46,13 @@ export async function POST(request: Request) {
     return jsonError("Failed to create category", 500, "DB_ERROR");
   }
 
-  await db.from("admin_activity_logs").insert({
-    admin_id: admin.id,
+  await logAdminAction({
+    adminId: admin.id,
     action: "CREATE_CATEGORY",
-    entity_type: "category",
-    entity_id: data.id,
-    metadata: { name: data.name },
+    entityType: "category",
+    entityId: data.id,
+    details: { name: data.name },
+    request,
   });
 
   return jsonOk({ category: data }, 201);
@@ -78,12 +80,13 @@ export async function PATCH(request: Request) {
 
   if (error) return jsonError("Failed to update category", 500, "DB_ERROR");
 
-  await db.from("admin_activity_logs").insert({
-    admin_id: admin.id,
+  await logAdminAction({
+    adminId: admin.id,
     action: "UPDATE_CATEGORY",
-    entity_type: "category",
-    entity_id: id,
-    metadata: { name: data.name },
+    entityType: "category",
+    entityId: id,
+    details: { name: data.name },
+    request,
   });
 
   return jsonOk({ category: data });
@@ -96,7 +99,9 @@ export async function DELETE(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const id = searchParams.get("id");
-  if (!id) return jsonError("Missing category id", 400, "VALIDATION_ERROR");
+  if (!id || !z.string().uuid().safeParse(id).success) {
+    return jsonError("Invalid or missing category id", 400, "VALIDATION_ERROR");
+  }
 
   const db = createSupabaseAdminClient();
   const { count } = await db
@@ -134,11 +139,12 @@ export async function DELETE(request: Request) {
     );
   }
 
-  await db.from("admin_activity_logs").insert({
-    admin_id: admin.id,
+  await logAdminAction({
+    adminId: admin.id,
     action: "DELETE_CATEGORY",
-    entity_type: "category",
-    entity_id: id,
+    entityType: "category",
+    entityId: id,
+    request,
   });
 
   return jsonOk({ deleted: true });

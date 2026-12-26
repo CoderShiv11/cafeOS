@@ -18,6 +18,8 @@ interface PermRow {
 let permRows: PermRow[] = [];
 let sessionApproved = false;
 let sessionApprovedAt: string | null = null;
+let cafeAcceptingOrders = true;
+let idempotencyRow: { request_hash: string; response_payload: Record<string, unknown> } | null = null;
 
 vi.mock("@/lib/security/session", () => ({
   getVerifiedOrderingSession: () => mockGetVerifiedSession(),
@@ -99,11 +101,25 @@ vi.mock("@/lib/supabase/admin", () => ({
             eq: () => ({
               maybeSingle: async () => ({
                 data: {
-                  is_accepting_orders: true,
+                  is_accepting_orders: cafeAcceptingOrders,
                   is_temporarily_closed: false,
                   order_rate_limit_per_session: 5,
                 },
                 error: null,
+              }),
+            }),
+          }),
+        };
+      }
+      if (table === "idempotency_records") {
+        return {
+          select: () => ({
+            eq: () => ({
+              eq: () => ({
+                maybeSingle: async () => ({
+                  data: idempotencyRow,
+                  error: null,
+                }),
               }),
             }),
           }),
@@ -173,6 +189,8 @@ describe("Staff Table-Session Permission Flow", () => {
     permRows = [];
     sessionApproved = false;
     sessionApprovedAt = null;
+    cafeAcceptingOrders = true;
+    idempotencyRow = null;
     mockGetVerifiedSession.mockResolvedValue({
       sessionId: "sess-perm-1",
       tableId: "table-01-from-cookie",
@@ -314,5 +332,85 @@ describe("Staff Table-Session Permission Flow", () => {
       { params: Promise.resolve({ id: reqId }) }
     );
     expect(second.status).toBeGreaterThanOrEqual(400);
+  });
+
+  it("blocks new permission requests when Cafe is OFF and when session is already approved", async () => {
+    const { POST } = await import("@/app/api/permission-requests/route");
+
+    cafeAcceptingOrders = false;
+    const offRes = await POST(
+      new Request("http://localhost/api/permission-requests", { method: "POST" })
+    );
+    expect(offRes.status).toBe(403);
+    expect((await offRes.json()).error.code).toBe("ORDERS_PAUSED");
+
+    cafeAcceptingOrders = true;
+    sessionApproved = true;
+    sessionApprovedAt = new Date().toISOString();
+    const alreadyRes = await POST(
+      new Request("http://localhost/api/permission-requests", { method: "POST" })
+    );
+    expect(alreadyRes.status).toBe(409);
+    expect((await alreadyRes.json()).error.code).toBe("ALREADY_APPROVED");
+  });
+
+  it("rejects unauthenticated or inactive admin on permission decision", async () => {
+    mockRequireActiveAdmin.mockResolvedValue(null);
+    const reqId = "11111111-1111-4111-8111-000000000002";
+    const { PATCH } = await import(
+      "@/app/api/admin/permission-requests/[id]/route"
+    );
+    const res = await PATCH(
+      new Request(`http://localhost/api/admin/permission-requests/${reqId}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ decision: "approved" }),
+      }),
+      { params: Promise.resolve({ id: reqId }) }
+    );
+    expect(res.status).toBe(401);
+  });
+
+  it("returns cached idempotent order without consuming rate-limit quota", async () => {
+    sessionApproved = true;
+    sessionApprovedAt = new Date().toISOString();
+    const payload = {
+      items: [
+        {
+          menuItemId: "11111111-1111-1111-1111-111111111111",
+          quantity: 1,
+          specialInstructions: "",
+        },
+      ],
+    };
+    const { sha256Hex } = await import("@/lib/security/tokens");
+    idempotencyRow = {
+      request_hash: sha256Hex(JSON.stringify(payload)),
+      response_payload: {
+        orderId: "ord-cached-1",
+        orderNumber: "ORD-20261227-0001",
+        tableNumber: "01",
+        status: "NEW",
+        paymentStatus: "UNPAID",
+        totalPaise: 15000,
+      },
+    };
+
+    const { POST } = await import("@/app/api/orders/route");
+    for (let i = 0; i < 7; i++) {
+      const res = await POST(
+        new Request("http://localhost/api/orders", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "idempotency-key": "idem-cached-retry-1234",
+          },
+          body: JSON.stringify(payload),
+        })
+      );
+      expect(res.status).toBe(200);
+      const json = await res.json();
+      expect(json.data.orderId).toBe("ord-cached-1");
+    }
   });
 });

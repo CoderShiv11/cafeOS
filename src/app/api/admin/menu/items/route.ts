@@ -3,6 +3,7 @@ import { requireActiveAdmin } from "@/lib/security/admin-auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { menuItemSchema } from "@/lib/validation/schemas";
 import { assertSameOrigin } from "@/lib/security/csrf";
+import { logAdminAction } from "@/lib/security/audit-log";
 import { jsonOk, jsonError } from "@/lib/http/response";
 
 export const dynamic = "force-dynamic";
@@ -48,15 +49,16 @@ export async function POST(request: Request) {
     if (error.code === "23503") {
       return jsonError("Selected category no longer exists. Please select a valid category.", 400, "INVALID_CATEGORY");
     }
-    return jsonError(`Failed to create menu item: ${error.message}`, 500, "DB_ERROR");
+    return jsonError("Failed to create menu item", 500, "DB_ERROR");
   }
 
-  await db.from("admin_activity_logs").insert({
-    admin_id: admin.id,
+  await logAdminAction({
+    adminId: admin.id,
     action: "CREATE_MENU_ITEM",
-    entity_type: "menu_item",
-    entity_id: data.id,
-    metadata: { name: data.name, price_paise: data.price_paise },
+    entityType: "menu_item",
+    entityId: data.id,
+    details: { name: data.name, price_paise: data.price_paise },
+    request,
   });
 
   return jsonOk({ item: data }, 201);
@@ -105,18 +107,19 @@ export async function PATCH(request: Request) {
       .eq("image_url", oldImageUrl);
     if ((count ?? 0) === 0) {
       const fileName = oldImageUrl.split("/menu-images/")[1]?.split("?")[0];
-      if (fileName) {
+      if (fileName && /^[a-zA-Z0-9._-]+$/.test(fileName)) {
         await db.storage.from("menu-images").remove([fileName]);
       }
     }
   }
 
-  await db.from("admin_activity_logs").insert({
-    admin_id: admin.id,
+  await logAdminAction({
+    adminId: admin.id,
     action: "UPDATE_MENU_ITEM",
-    entity_type: "menu_item",
-    entity_id: id,
-    metadata: fields,
+    entityType: "menu_item",
+    entityId: id,
+    details: fields,
+    request,
   });
 
   return jsonOk({ item: data });
@@ -129,7 +132,9 @@ export async function DELETE(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const id = searchParams.get("id");
-  if (!id) return jsonError("Missing item id", 400, "VALIDATION_ERROR");
+  if (!id || !z.string().uuid().safeParse(id).success) {
+    return jsonError("Invalid or missing item id", 400, "VALIDATION_ERROR");
+  }
 
   // Always archive instead of hard delete to preserve historical order references cleanly
   const db = createSupabaseAdminClient();
@@ -140,11 +145,12 @@ export async function DELETE(request: Request) {
 
   if (error) return jsonError("Failed to archive menu item", 500, "DB_ERROR");
 
-  await db.from("admin_activity_logs").insert({
-    admin_id: admin.id,
+  await logAdminAction({
+    adminId: admin.id,
     action: "ARCHIVE_MENU_ITEM",
-    entity_type: "menu_item",
-    entity_id: id,
+    entityType: "menu_item",
+    entityId: id,
+    request,
   });
 
   return jsonOk({ archived: true });

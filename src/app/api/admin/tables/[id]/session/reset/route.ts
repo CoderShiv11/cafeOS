@@ -2,6 +2,7 @@ import { z } from "zod";
 import { requireActiveAdmin } from "@/lib/security/admin-auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { assertSameOrigin } from "@/lib/security/csrf";
+import { logAdminAction } from "@/lib/security/audit-log";
 import { jsonOk, jsonError } from "@/lib/http/response";
 
 export async function POST(
@@ -33,7 +34,7 @@ export async function POST(
 
   const { data: closedRows, error: updateErr } = await db
     .from("ordering_sessions")
-    .update({ is_active: false })
+    .update({ is_active: false, approved_session: false, approved_at: null })
     .eq("table_id", tableId)
     .eq("is_active", true)
     .select("id");
@@ -42,15 +43,24 @@ export async function POST(
     return jsonError("Failed to reset table session", 500, "DB_ERROR");
   }
 
-  await db.from("admin_activity_logs").insert({
-    admin_id: admin.id,
+  const permTable = db.from("table_permission_requests");
+  if (permTable && typeof permTable.update === "function") {
+    await permTable
+      .update({ status: "expired" })
+      .eq("table_id", tableId)
+      .eq("status", "pending");
+  }
+
+  await logAdminAction({
+    adminId: admin.id,
     action: "RESET_TABLE_SESSION",
-    entity_type: "cafe_table",
-    entity_id: tableId,
-    metadata: {
+    entityType: "cafe_table",
+    entityId: tableId,
+    details: {
       table_number: table.table_number,
       closed_sessions: closedRows?.length ?? 0,
     },
+    request,
   });
 
   return jsonOk({

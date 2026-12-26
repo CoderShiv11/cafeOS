@@ -116,6 +116,7 @@ export async function POST(request: Request) {
 
   try {
     const db = createSupabaseAdminClient();
+    const requestHash = sha256Hex(JSON.stringify(parsed.data));
     let sessionLimit = getPerSessionOrderLimit();
 
     if (typeof db.from === "function") {
@@ -172,6 +173,27 @@ export async function POST(request: Request) {
       ) {
         sessionLimit = Math.floor(settings.order_rate_limit_per_session);
       }
+
+      // Check idempotency BEFORE consuming rate-limit quota on retries
+      const { data: existingIdem } = await db
+        .from("idempotency_records")
+        .select("request_hash, response_payload")
+        .eq("session_id", session.sessionId)
+        .eq("idempotency_key", idempotencyKey)
+        .maybeSingle();
+
+      if (existingIdem) {
+        if (existingIdem.request_hash !== requestHash) {
+          return jsonError(
+            "Idempotency key reused with different payload",
+            409,
+            "IDEMPOTENCY_CONFLICT"
+          );
+        }
+        if (existingIdem.response_payload) {
+          return jsonOk(existingIdem.response_payload, 200);
+        }
+      }
     }
 
     // Atomic per-session, per-device, and per-IP rate limits (60 min window)
@@ -222,7 +244,6 @@ export async function POST(request: Request) {
       );
     }
 
-    const requestHash = sha256Hex(JSON.stringify(parsed.data));
     const rawTrackingToken = generateSecureToken(24);
     const trackingTokenHash = sha256Hex(rawTrackingToken);
 
