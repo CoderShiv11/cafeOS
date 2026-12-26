@@ -12,7 +12,10 @@ export async function GET(request: Request) {
   const status = searchParams.get("status");
   const paymentStatus = searchParams.get("paymentStatus");
   const search = searchParams.get("search")?.trim();
-  const limit = Math.min(Number(searchParams.get("limit") ?? 100), 200);
+  const rawLimit = Number(searchParams.get("limit") ?? "100");
+  const limit = Number.isFinite(rawLimit)
+    ? Math.min(200, Math.max(1, Math.floor(rawLimit)))
+    : 100;
 
   try {
     const db = createSupabaseAdminClient();

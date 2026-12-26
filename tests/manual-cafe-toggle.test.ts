@@ -27,6 +27,23 @@ vi.mock("@/lib/supabase/admin", () => ({
       if (table === "admin_activity_logs") {
         return { insert: mockAuditInsert };
       }
+      if (table === "ordering_sessions") {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({
+                data: {
+                  approved_session: true,
+                  approved_at: new Date().toISOString(),
+                  is_active: true,
+                  expires_at: new Date(Date.now() + 60_000).toISOString(),
+                },
+                error: null,
+              }),
+            }),
+          }),
+        };
+      }
       if (table === "cafe_settings") {
         return {
           select: () => ({
@@ -172,9 +189,6 @@ describe("Manual Cafe ON/OFF Control", () => {
           "idempotency-key": "idem-toggle-off-1",
         },
         body: JSON.stringify({
-          lat: 12.9716,
-          lng: 77.5946,
-          accuracy: 15,
           items: [{ menuItemId: "11111111-1111-1111-1111-111111111111", quantity: 1 }],
         }),
       })
@@ -193,9 +207,6 @@ describe("Manual Cafe ON/OFF Control", () => {
           "idempotency-key": "idem-toggle-on-1",
         },
         body: JSON.stringify({
-          lat: 12.9716,
-          lng: 77.5946,
-          accuracy: 15,
           items: [{ menuItemId: "11111111-1111-1111-1111-111111111111", quantity: 1 }],
         }),
       })

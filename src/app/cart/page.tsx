@@ -16,12 +16,14 @@ import { useCart } from "@/components/customer/CartContext";
 import { FoodImage } from "@/components/ui/FoodImage";
 import { formatPaise } from "@/lib/business/money";
 import { useCafeOpenStatus } from "@/lib/hooks/useCafeOpenStatus";
+import { useTablePermission } from "@/lib/hooks/useTablePermission";
 
 export default function CartPage() {
   const router = useRouter();
   const { items, totalPaise, updateQuantity, removeItem, clearCart } = useCart();
   const [tableLabel, setTableLabel] = useState<string | null>(null);
   const { canOrder, closedMessage: closedMsg } = useCafeOpenStatus(true, null);
+  const permission = useTablePermission(Boolean(tableLabel));
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -46,68 +48,16 @@ export default function CartPage() {
       .catch(() => {});
   }, []);
 
-  const getCustomerCoordinates = (): Promise<{
-    lat: number;
-    lng: number;
-    accuracy: number;
-  }> =>
-    new Promise((resolve, reject) => {
-      if (typeof navigator === "undefined" || !navigator.geolocation) {
-        reject(
-          new Error(
-            "Location services are not supported on this browser. Please ask cafe staff to place your order."
-          )
-        );
-        return;
-      }
-
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          resolve({
-            lat: pos.coords.latitude,
-            lng: pos.coords.longitude,
-            accuracy: pos.coords.accuracy,
-          });
-        },
-        (err) => {
-          if (err.code === err.PERMISSION_DENIED) {
-            reject(
-              new Error(
-                "Location permission was denied. Please enable location access in your browser settings to verify you are at the cafe, or ask cafe staff to place your order."
-              )
-            );
-            return;
-          }
-          if (err.code === err.TIMEOUT) {
-            reject(
-              new Error(
-                "Location check timed out. Please move near a window or enable precise location, or ask cafe staff to place your order."
-              )
-            );
-            return;
-          }
-          reject(
-            new Error(
-              "Could not determine your location. Please enable location services or ask cafe staff to place your order."
-            )
-          );
-        },
-        {
-          enableHighAccuracy: true,
-          timeout: 10_000,
-          maximumAge: 0,
-        }
-      );
-    });
-
   const handlePlaceOrder = async () => {
     if (submitting || items.length === 0) return;
+    if (permission.status !== "approved") {
+      setErrorMsg("Staff approval is required before placing an order.");
+      return;
+    }
     setSubmitting(true);
     setErrorMsg(null);
 
     try {
-      const coords = await getCustomerCoordinates();
-
       const res = await fetch("/api/orders", {
         method: "POST",
         headers: {
@@ -115,9 +65,6 @@ export default function CartPage() {
           "Idempotency-Key": idempotencyKeyRef.current,
         },
         body: JSON.stringify({
-          lat: coords.lat,
-          lng: coords.lng,
-          accuracy: coords.accuracy,
           items: items.map((i) => ({
             menuItemId: i.menuItemId,
             quantity: i.quantity,
@@ -183,6 +130,54 @@ export default function CartPage() {
       {closedMsg && (
         <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs font-medium text-amber-950">
           {closedMsg}
+        </div>
+      )}
+
+      {/* Staff Table Approval Banner */}
+      {tableLabel && permission.status !== "approved" && (
+        <div className="mt-4 space-y-2.5 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950">
+          {permission.status === "pending" ? (
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-semibold">
+                <Loader2 className="h-4 w-4 animate-spin text-amber-700" />
+                <span>
+                  Waiting for staff approval ({Math.floor(permission.secondsRemaining / 60)}m{" "}
+                  {String(permission.secondsRemaining % 60).padStart(2, "0")}s)
+                </span>
+              </div>
+            </div>
+          ) : permission.status === "rejected" ? (
+            <p className="font-semibold text-rose-900">
+              Staff did not approve this request. Please ask a staff member.
+            </p>
+          ) : permission.status === "expired" ? (
+            <p className="font-semibold text-amber-950">
+              Request timed out. Please ask a staff member or try again.
+            </p>
+          ) : (
+            <p className="font-semibold text-amber-950">
+              Staff approval is required for your table before placing an order.
+            </p>
+          )}
+
+          {permission.requestError && (
+            <p className="font-medium text-rose-800">{permission.requestError}</p>
+          )}
+
+          {permission.status !== "pending" &&
+            permission.status !== "loading" &&
+            permission.attemptsRemaining > 0 && (
+              <button
+                type="button"
+                disabled={permission.requesting}
+                onClick={() => void permission.requestPermission()}
+                className="min-h-[42px] rounded-xl bg-[#4a2c1d] px-4 py-2 text-xs font-semibold text-white hover:bg-[#382014] disabled:opacity-50"
+              >
+                {permission.requesting
+                  ? "Requesting..."
+                  : `Request permission (${permission.attemptsRemaining} left)`}
+              </button>
+            )}
         </div>
       )}
 
@@ -289,7 +284,12 @@ export default function CartPage() {
 
           <button
             type="button"
-            disabled={submitting || !tableLabel || !canOrder}
+            disabled={
+              submitting ||
+              !tableLabel ||
+              !canOrder ||
+              permission.status !== "approved"
+            }
             onClick={handlePlaceOrder}
             className="mt-5 flex min-h-[50px] w-full items-center justify-center gap-2 rounded-xl bg-[#4a2c1d] py-3.5 text-base font-semibold text-white shadow-sm transition hover:bg-[#382014] active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-stone-300"
           >

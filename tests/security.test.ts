@@ -79,15 +79,24 @@ describe("QR & session token security", () => {
     expect(getClientIp(req)).toBe("8.8.8.8");
   });
 
-  it("allows same-origin via x-forwarded-host behind reverse proxy", () => {
-    const req = new Request("http://localhost:8888/api/admin/tables", {
-      method: "POST",
-      headers: {
-        origin: "https://cafeosv1.netlify.app",
-        host: "localhost:8888",
-        "x-forwarded-host": "cafeosv1.netlify.app",
-      },
-    });
-    expect(assertSameOrigin(req)).toBe(true);
+  it("allows same-origin via x-forwarded-host only when TRUST_PROXY_HOPS=true", () => {
+    const prev = process.env.TRUST_PROXY_HOPS;
+    try {
+      process.env.TRUST_PROXY_HOPS = "false";
+      const req = new Request("http://localhost:8888/api/admin/tables", {
+        method: "POST",
+        headers: {
+          origin: "https://cafeosv1.netlify.app",
+          host: "localhost:8888",
+          "x-forwarded-host": "cafeosv1.netlify.app",
+        },
+      });
+      expect(assertSameOrigin(req)).toBe(false);
+
+      process.env.TRUST_PROXY_HOPS = "true";
+      expect(assertSameOrigin(req)).toBe(true);
+    } finally {
+      process.env.TRUST_PROXY_HOPS = prev;
+    }
   });
 });

@@ -1,11 +1,31 @@
+import { NextResponse } from "next/server";
 import { createSupabaseAnonClient } from "@/lib/supabase/anon";
 import { evaluateCafeOpenStatus } from "@/lib/business/hours";
+import {
+  checkCompoundingRateLimit,
+  getClientIp,
+  rateLimitHeaders,
+} from "@/lib/security/rate-limit";
 import { jsonOk, jsonError } from "@/lib/http/response";
 import type { CafeSettings } from "@/types/database";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(request: Request) {
+  const ip = getClientIp(request);
+  const rl = await checkCompoundingRateLimit(`menu:${ip}`, {
+    limit: 120,
+    windowSeconds: 60,
+    basePenaltySeconds: 15,
+    maxPenaltySeconds: 600,
+  });
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { data: null, error: { message: "Too many requests", code: "RATE_LIMITED" } },
+      { status: 429, headers: rateLimitHeaders(rl) }
+    );
+  }
+
   try {
     const db = createSupabaseAnonClient();
 

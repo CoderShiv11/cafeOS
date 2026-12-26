@@ -29,6 +29,43 @@ interface SummaryStats {
   totalSalesPaise: number;
 }
 
+interface PendingPermissionRequest {
+  id: string;
+  table_id: string;
+  session_id: string;
+  status: string;
+  created_at: string;
+  expires_at: string;
+  cafe_tables?: {
+    table_number?: string;
+    display_name?: string;
+  } | null;
+  ordering_sessions?: {
+    created_at?: string;
+  } | null;
+}
+
+function formatRemainingTime(expiresAtIso: string, nowMs: number): string {
+  const diffSec = Math.max(
+    0,
+    Math.ceil((new Date(expiresAtIso).getTime() - nowMs) / 1000)
+  );
+  const mins = Math.floor(diffSec / 60);
+  const secs = diffSec % 60;
+  return `${mins}m ${String(secs).padStart(2, "0")}s`;
+}
+
+function formatElapsedAgo(iso: string, nowMs: number): string {
+  const diffSec = Math.max(
+    0,
+    Math.floor((nowMs - new Date(iso).getTime()) / 1000)
+  );
+  if (diffSec < 60) return `${diffSec}s ago`;
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) return `${mins}m ago`;
+  return `${Math.floor(mins / 60)}h ${mins % 60}m ago`;
+}
+
 function playTwoToneChime(ctx: AudioContext) {
   try {
     if (ctx.state === "suspended") {
@@ -69,6 +106,10 @@ export default function AdminOrdersPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [isAcceptingOrders, setIsAcceptingOrders] = useState<boolean | null>(null);
   const [togglingCafe, setTogglingCafe] = useState(false);
+  const [permissionRequests, setPermissionRequests] = useState<
+    PendingPermissionRequest[]
+  >([]);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
@@ -165,10 +206,43 @@ export default function AdminOrdersPage() {
     }
   }, []);
 
+  const fetchPermissionRequests = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/permission-requests", {
+        cache: "no-store",
+      });
+      const json = await res.json();
+      if (res.ok && json.data?.requests) {
+        setPermissionRequests(json.data.requests);
+      }
+    } catch {
+      // Keep existing state on transient error
+    }
+  }, []);
+
   useEffect(() => {
     fetchOrders();
     void fetchCafeToggleStatus();
-  }, [fetchOrders, fetchCafeToggleStatus]);
+    void fetchPermissionRequests();
+  }, [fetchOrders, fetchCafeToggleStatus, fetchPermissionRequests]);
+
+  useEffect(() => {
+    const ticker = setInterval(() => {
+      const current = Date.now();
+      setNowMs(current);
+      setPermissionRequests((prev) =>
+        prev.filter((r) => new Date(r.expires_at).getTime() > current)
+      );
+    }, 1000);
+    return () => clearInterval(ticker);
+  }, []);
+
+  useEffect(() => {
+    const pollTimer = setInterval(() => {
+      void fetchPermissionRequests();
+    }, 3000);
+    return () => clearInterval(pollTimer);
+  }, [fetchPermissionRequests]);
 
   // Keep chiming every 2.5s while any NEW (unaccepted) order exists, until accepted or muted
   const hasNewOrders =
@@ -217,6 +291,17 @@ export default function AdminOrdersPage() {
       )
       .on(
         "postgres_changes",
+        { event: "*", schema: "public", table: "table_permission_requests" },
+        (payload) => {
+          if (payload.eventType === "INSERT") {
+            setNewOrderAlert("A table is requesting permission to order!");
+            triggerChime();
+          }
+          void fetchPermissionRequests();
+        }
+      )
+      .on(
+        "postgres_changes",
         { event: "UPDATE", schema: "public", table: "cafe_settings" },
         (payload) => {
           const row = payload.new as { is_accepting_orders?: boolean } | null;
@@ -253,7 +338,7 @@ export default function AdminOrdersPage() {
       window.removeEventListener("online", handleOnline);
       void supabase.removeChannel(channel);
     };
-  }, [fetchOrders, triggerChime]);
+  }, [fetchOrders, fetchPermissionRequests, triggerChime]);
 
   const handleStatusChange = async (
     order: Order,
@@ -381,8 +466,94 @@ export default function AdminOrdersPage() {
     }
   };
 
+  const handleDecidePermission = async (
+    requestId: string,
+    decision: "approved" | "rejected"
+  ) => {
+    setBusyId(requestId);
+    setActionError(null);
+    try {
+      const res = await fetch(`/api/admin/permission-requests/${requestId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision }),
+      });
+      const json = await res.json();
+      if (!res.ok || json.error) {
+        setActionError(
+          json.error?.message ?? "Failed to process permission request"
+        );
+      }
+      await fetchPermissionRequests();
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   return (
     <div className="space-y-6">
+      {/* Pending Table Permission Requests */}
+      {permissionRequests.length > 0 && (
+        <section className="space-y-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 shadow-sm">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold text-amber-950">
+              Pending Table Permission Requests ({permissionRequests.length})
+            </h2>
+          </div>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {permissionRequests.map((req) => (
+              <div
+                key={req.id}
+                className="flex flex-col justify-between gap-3 rounded-xl border border-amber-200 bg-white p-3.5 shadow-sm sm:flex-row sm:items-center"
+              >
+                <div className="space-y-0.5 text-xs">
+                  <p className="text-sm font-bold text-stone-900">
+                    Table #{req.cafe_tables?.table_number ?? "?"}{" "}
+                    {req.cafe_tables?.display_name
+                      ? `(${req.cafe_tables.display_name})`
+                      : ""}
+                  </p>
+                  <p className="text-stone-600">
+                    Requested:{" "}
+                    {new Date(req.created_at).toLocaleTimeString([], {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                      second: "2-digit",
+                    })}{" "}
+                    • Session started:{" "}
+                    {req.ordering_sessions?.created_at
+                      ? formatElapsedAgo(req.ordering_sessions.created_at, nowMs)
+                      : "recently"}
+                  </p>
+                  <p className="font-semibold text-amber-800">
+                    Expires in: {formatRemainingTime(req.expires_at, nowMs)}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={busyId === req.id}
+                    onClick={() => void handleDecidePermission(req.id, "approved")}
+                    className="min-h-[40px] rounded-xl bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+                  >
+                    Accept
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyId === req.id}
+                    onClick={() => void handleDecidePermission(req.id, "rejected")}
+                    className="min-h-[40px] rounded-xl bg-rose-700 px-4 py-2 text-xs font-bold text-white hover:bg-rose-800 disabled:opacity-50"
+                  >
+                    Reject
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Manual Cafe ON/OFF Control */}
       <div
         className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 shadow-sm ${

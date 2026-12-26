@@ -15,10 +15,8 @@ import {
 } from "@/lib/security/rate-limit";
 import { forwardToInternalBackendIfStorefront } from "@/lib/security/internal-proxy";
 import { assertSameOrigin } from "@/lib/security/csrf";
-import { getCafeLocationConfig, isWithinCafeRadius, type CafeLocationConfig } from "@/lib/geo";
 import { jsonOk, jsonError, mapRpcError } from "@/lib/http/response";
 
-const MAX_LOCATION_ACCURACY_METERS = 150;
 const ORDER_WINDOW_SECONDS = 3600;
 
 function getPerSessionOrderLimit(): number {
@@ -107,21 +105,6 @@ export async function POST(request: Request) {
     return jsonError("Invalid JSON body", 400, "INVALID_JSON");
   }
 
-  const rawBody =
-    body && typeof body === "object" ? (body as Record<string, unknown>) : null;
-  if (
-    !rawBody ||
-    rawBody.lat === undefined ||
-    rawBody.lng === undefined ||
-    rawBody.accuracy === undefined
-  ) {
-    return jsonError(
-      "Location verification is required to place an order at the cafe.",
-      400,
-      "LOCATION_REQUIRED"
-    );
-  }
-
   const parsed = createOrderSchema.safeParse(body);
   if (!parsed.success) {
     return jsonError(
@@ -131,28 +114,45 @@ export async function POST(request: Request) {
     );
   }
 
-  if (parsed.data.accuracy > MAX_LOCATION_ACCURACY_METERS) {
-    return jsonError(
-      "Your GPS accuracy is too low (>150m). Please enable precise location or ask cafe staff to place your order.",
-      400,
-      "LOCATION_ACCURACY_TOO_LOW"
-    );
-  }
-
   try {
     const db = createSupabaseAdminClient();
-
-    let geoConfigOverride: CafeLocationConfig | null | undefined;
     let sessionLimit = getPerSessionOrderLimit();
 
     if (typeof db.from === "function") {
-      const { data: settings } = await db
-        .from("cafe_settings")
-        .select(
-          "is_accepting_orders, is_temporarily_closed, cafe_latitude, cafe_longitude, allowed_radius_meters, order_rate_limit_per_session"
-        )
-        .eq("id", true)
-        .maybeSingle();
+      const [{ data: sessionRow }, { data: settings }] = await Promise.all([
+        db
+          .from("ordering_sessions")
+          .select("approved_session, approved_at, is_active, expires_at")
+          .eq("id", session.sessionId)
+          .maybeSingle(),
+        db
+          .from("cafe_settings")
+          .select(
+            "is_accepting_orders, is_temporarily_closed, order_rate_limit_per_session"
+          )
+          .eq("id", true)
+          .maybeSingle(),
+      ]);
+
+      if (
+        !sessionRow ||
+        !sessionRow.is_active ||
+        new Date(sessionRow.expires_at).getTime() <= Date.now()
+      ) {
+        return jsonError(
+          "Your table session has expired or is invalid. Please re-scan the table QR code.",
+          401,
+          "INVALID_SESSION"
+        );
+      }
+
+      if (!sessionRow.approved_session || !sessionRow.approved_at) {
+        return jsonError(
+          "Staff approval is required before placing an order.",
+          403,
+          "SESSION_NOT_APPROVED"
+        );
+      }
 
       if (
         !settings ||
@@ -167,60 +167,11 @@ export async function POST(request: Request) {
       }
 
       if (
-        typeof settings.cafe_latitude === "number" &&
-        typeof settings.cafe_longitude === "number" &&
-        Number.isFinite(settings.cafe_latitude) &&
-        Number.isFinite(settings.cafe_longitude)
-      ) {
-        geoConfigOverride = {
-          latitude: settings.cafe_latitude,
-          longitude: settings.cafe_longitude,
-          radiusMeters:
-            typeof settings.allowed_radius_meters === "number" &&
-            settings.allowed_radius_meters >= 20
-              ? settings.allowed_radius_meters
-              : 100,
-        };
-      }
-
-      if (
         typeof settings.order_rate_limit_per_session === "number" &&
         settings.order_rate_limit_per_session >= 1
       ) {
         sessionLimit = Math.floor(settings.order_rate_limit_per_session);
       }
-    }
-
-    if (!geoConfigOverride) {
-      geoConfigOverride = getCafeLocationConfig();
-    }
-
-    const geo = isWithinCafeRadius(
-      parsed.data.lat,
-      parsed.data.lng,
-      geoConfigOverride
-    );
-    if (!geo.ok) {
-      if (geo.reason === "LOCATION_NOT_CONFIGURED") {
-        return jsonError(
-          "Cafe location verification is not configured. Please ask cafe staff for assistance.",
-          503,
-          "LOCATION_NOT_CONFIGURED"
-        );
-      }
-      return jsonError(
-        "Invalid location coordinates provided.",
-        400,
-        "LOCATION_REQUIRED"
-      );
-    }
-
-    if (!geo.withinRadius) {
-      return jsonError(
-        "You appear to be outside the cafe range. Please order from inside the cafe or ask staff for assistance.",
-        403,
-        "OUTSIDE_CAFE_RANGE"
-      );
     }
 
     // Atomic per-session, per-device, and per-IP rate limits (60 min window)
@@ -271,8 +222,7 @@ export async function POST(request: Request) {
       );
     }
 
-    // Hash only items (not ephemeral GPS coordinates) for idempotency payload consistency
-    const requestHash = sha256Hex(JSON.stringify({ items: parsed.data.items }));
+    const requestHash = sha256Hex(JSON.stringify(parsed.data));
     const rawTrackingToken = generateSecureToken(24);
     const trackingTokenHash = sha256Hex(rawTrackingToken);
 
@@ -294,19 +244,10 @@ export async function POST(request: Request) {
       await db
         .from("orders")
         .update({
-          location_verified: true,
           client_ip_hash: ipHash,
-          distance_bucket: geo.distanceBucket,
         })
         .eq("id", orderId);
     }
-
-    console.info("[CafeOS Order]", {
-      orderId: orderId ?? "unknown",
-      location_verified: true,
-      client_ip_hash: ipHash,
-      distance_bucket: geo.distanceBucket,
-    });
 
     return jsonOk(
       {

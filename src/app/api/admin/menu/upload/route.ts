@@ -1,7 +1,13 @@
 import crypto from "crypto";
+import { NextResponse } from "next/server";
 import { requireActiveAdmin } from "@/lib/security/admin-auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { assertSameOrigin } from "@/lib/security/csrf";
+import {
+  checkCompoundingRateLimit,
+  getClientIp,
+  rateLimitHeaders,
+} from "@/lib/security/rate-limit";
 import { logAdminAction } from "@/lib/security/audit-log";
 import { jsonOk, jsonError } from "@/lib/http/response";
 
@@ -38,6 +44,20 @@ export async function POST(request: Request) {
   if (!assertSameOrigin(request)) return jsonError("Invalid origin", 403, "FORBIDDEN_ORIGIN");
   const admin = await requireActiveAdmin();
   if (!admin) return jsonError("Unauthorized", 401, "UNAUTHORIZED");
+
+  const ip = getClientIp(request);
+  const rl = await checkCompoundingRateLimit(`admin-upload:${admin.id}:${ip}`, {
+    limit: 20,
+    windowSeconds: 300,
+    basePenaltySeconds: 60,
+    maxPenaltySeconds: 1800,
+  });
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { data: null, error: { message: "Too many uploads. Please wait.", code: "RATE_LIMITED" } },
+      { status: 429, headers: rateLimitHeaders(rl) }
+    );
+  }
 
   const formData = await request.formData().catch(() => null);
   const file = formData?.get("file");

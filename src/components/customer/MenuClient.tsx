@@ -17,6 +17,7 @@ import { FoodImage } from "@/components/ui/FoodImage";
 import { useToast } from "@/components/ui/ToastProvider";
 import { formatPaise } from "@/lib/business/money";
 import { useCafeOpenStatus } from "@/lib/hooks/useCafeOpenStatus";
+import { useTablePermission } from "@/lib/hooks/useTablePermission";
 
 export interface MenuCategoryDto {
   id: string;
@@ -120,6 +121,7 @@ export function MenuClient({
     openStatus?.canOrder ?? false,
     openStatus?.message ?? null
   );
+  const permission = useTablePermission(Boolean(verifiedTable));
 
   return (
     <div className="min-h-screen pb-28">
@@ -222,6 +224,52 @@ export function MenuClient({
                 {closedMessage ?? "Cafe is currently not accepting orders."}
               </p>
             </div>
+          </div>
+        )}
+
+        {verifiedTable && permission.status !== "approved" && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-950">
+            <div>
+              {permission.status === "pending" ? (
+                <p className="font-semibold">
+                  Waiting for staff approval (
+                  {Math.floor(permission.secondsRemaining / 60)}m{" "}
+                  {String(permission.secondsRemaining % 60).padStart(2, "0")}s)
+                </p>
+              ) : permission.status === "rejected" ? (
+                <p className="font-semibold text-rose-900">
+                  Staff did not approve this request. Please ask a staff member.
+                </p>
+              ) : permission.status === "expired" ? (
+                <p className="font-semibold">
+                  Request timed out. Please ask a staff member or try again.
+                </p>
+              ) : (
+                <p className="font-semibold">
+                  Tap &quot;Request permission&quot; so staff can approve your table for ordering.
+                </p>
+              )}
+              {permission.requestError && (
+                <p className="mt-1 font-medium text-rose-800">
+                  {permission.requestError}
+                </p>
+              )}
+            </div>
+
+            {permission.status !== "pending" &&
+              permission.status !== "loading" &&
+              permission.attemptsRemaining > 0 && (
+                <button
+                  type="button"
+                  disabled={permission.requesting}
+                  onClick={() => void permission.requestPermission()}
+                  className="min-h-[40px] rounded-xl bg-[#4a2c1d] px-4 py-2 text-xs font-semibold text-white hover:bg-[#382014] disabled:opacity-50"
+                >
+                  {permission.requesting
+                    ? "Requesting..."
+                    : `Request permission (${permission.attemptsRemaining} left)`}
+                </button>
+              )}
           </div>
         )}
       </div>

@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { requireActiveAdmin } from "@/lib/security/admin-auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import {
+  checkCompoundingRateLimit,
+  getClientIp,
+  rateLimitHeaders,
+} from "@/lib/security/rate-limit";
 import { jsonOk, jsonError } from "@/lib/http/response";
 
 export const dynamic = "force-dynamic";
@@ -9,8 +14,25 @@ export async function GET(request: Request) {
   const admin = await requireActiveAdmin();
   if (!admin) return jsonError("Unauthorized", 401, "UNAUTHORIZED");
 
+  const ip = getClientIp(request);
+  const rl = await checkCompoundingRateLimit(`admin-reports:${admin.id}:${ip}`, {
+    limit: 30,
+    windowSeconds: 60,
+    basePenaltySeconds: 30,
+    maxPenaltySeconds: 600,
+  });
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { data: null, error: { message: "Too many report requests.", code: "RATE_LIMITED" } },
+      { status: 429, headers: rateLimitHeaders(rl) }
+    );
+  }
+
   const { searchParams } = new URL(request.url);
-  const days = Math.min(Math.max(Number(searchParams.get("days") ?? 30), 1), 365);
+  const rawDays = Number(searchParams.get("days") ?? "30");
+  const days = Number.isFinite(rawDays)
+    ? Math.min(Math.max(Math.floor(rawDays), 1), 365)
+    : 30;
   const format = searchParams.get("format");
 
   const since = new Date(Date.now() - days * 86_400_000).toISOString();

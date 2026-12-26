@@ -1,6 +1,12 @@
+import { NextResponse } from "next/server";
 import QRCode from "qrcode";
 import { requirePasswordAuthenticatedAdmin } from "@/lib/security/admin-auth";
 import { assertSameOrigin } from "@/lib/security/csrf";
+import {
+  checkCompoundingRateLimit,
+  getClientIp,
+  rateLimitHeaders,
+} from "@/lib/security/rate-limit";
 import {
   buildOtpAuthUri,
   encryptTotpSecret,
@@ -13,6 +19,26 @@ import { jsonError, jsonOk } from "@/lib/http/response";
 export async function POST(request: Request) {
   if (!assertSameOrigin(request)) {
     return jsonError("Invalid request origin", 403, "FORBIDDEN_ORIGIN");
+  }
+
+  const ip = getClientIp(request);
+  const rl = await checkCompoundingRateLimit(`admin-totp-setup:${ip}`, {
+    limit: 5,
+    windowSeconds: 300,
+    basePenaltySeconds: 120,
+    maxPenaltySeconds: 3600,
+  });
+  if (!rl.allowed) {
+    return NextResponse.json(
+      {
+        data: null,
+        error: {
+          message: `Too many TOTP setup attempts. Please wait ${rl.retryAfterSeconds}s.`,
+          code: "RATE_LIMITED",
+        },
+      },
+      { status: 429, headers: rateLimitHeaders(rl) }
+    );
   }
 
   const auth = await requirePasswordAuthenticatedAdmin();

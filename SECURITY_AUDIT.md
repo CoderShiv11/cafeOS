@@ -28,10 +28,12 @@
    - [ ] Menu image uploads limited to JPEG/PNG/WebP <= 2 MB.
    - [ ] GitHub Secrets `SUPABASE_DB_URL` and `BACKUP_PASSPHRASE` configured and nightly backup tested.
 
-6. **Geofencing, Atomic Order Rate Limits & Audit Privacy**
-   - [ ] Server-only `CAFE_LATITUDE`, `CAFE_LONGITUDE`, `CAFE_RADIUS_METERS` configured (order endpoint fails closed if missing/invalid).
-   - [ ] `POST /api/orders` rejects missing coordinates (`LOCATION_REQUIRED`), accuracy > 150m (`LOCATION_ACCURACY_TOO_LOW`), and out-of-range coordinates (`OUTSIDE_CAFE_RANGE`).
-   - [ ] Raw customer coordinates and raw client IPs are never stored; only `location_verified`, `client_ip_hash`, and `distance_bucket` are recorded.
+6. **Staff Table-Session Permission, Atomic Rate Limits & Audit Privacy**
+   - [ ] `table_permission_requests` migration (`20261226001500_table_permission_requests.sql`) applied with RLS enabled and zero `anon` access.
+   - [ ] Each `ordering_sessions` row requires `approved_session = true` and `approved_at IS NOT NULL` before `create_order_atomic` or `POST /api/orders` allows an order (`SESSION_NOT_APPROVED`).
+   - [ ] Max 3 permission requests per session (counting pending, rejected, and expired) with 2-minute expiry (`expires_at`).
+   - [ ] `decide_permission_request` RPC updates atomically only when `status = 'pending' AND expires_at > now()`, preventing double-accept races.
    - [ ] `order_rate_limits` migration (`20261226001200_order_rate_limits_and_location_log.sql`) applied with RLS enabled and `check_order_rate_limit` restricted to `service_role`.
-   - [ ] Per-session (5/60m), per-device (10/60m), and per-IP (30/60m) atomic limits return `429` with `Retry-After`.
+   - [ ] Per-session (`ORDER_RATE_LIMIT_PER_SESSION`, default 5/60m), per-device (10/60m), and per-IP (30/60m orders & permission requests) atomic limits return `429` with `Retry-After`.
+   - [ ] Raw client IPs are never stored; only `client_ip_hash` is recorded.
    - [ ] Staff confirmation screen still requires manual confirmation for every order (`NEW` -> `ACCEPTED`).

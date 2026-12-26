@@ -2,6 +2,7 @@ import { z } from "zod";
 import { requireActiveAdmin } from "@/lib/security/admin-auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { assertSameOrigin } from "@/lib/security/csrf";
+import { logAdminAction } from "@/lib/security/audit-log";
 import { jsonOk, jsonError } from "@/lib/http/response";
 
 export async function DELETE(
@@ -36,16 +37,17 @@ export async function DELETE(
     return jsonError("Failed to delete order", 500, "DB_ERROR");
   }
 
-  await db.from("admin_activity_logs").insert({
-    admin_id: admin.id,
+  await logAdminAction({
+    adminId: admin.id,
     action: "DELETE_ORDER",
-    entity_type: "order",
-    entity_id: id,
-    metadata: {
+    entityType: "order",
+    entityId: id,
+    details: {
       order_number: order.order_number,
       table_number: order.table_number_snapshot,
       total_paise: order.total_paise,
     },
+    request,
   });
 
   return jsonOk({ deleted: true });

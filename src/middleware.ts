@@ -2,9 +2,19 @@ import { NextResponse, type NextRequest } from "next/server";
 
 const INTERNAL_CUSTOMER_API_PREFIXES = [
   "/api/orders",
+  "/api/permission-requests",
   "/api/qr/verify",
   "/api/session",
 ];
+
+function timingSafeCompare(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let mismatch = 0;
+  for (let i = 0; i < a.length; i++) {
+    mismatch |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return mismatch === 0;
+}
 
 function isInternalCustomerApi(pathname: string): boolean {
   return INTERNAL_CUSTOMER_API_PREFIXES.some(
@@ -46,7 +56,7 @@ export function middleware(request: NextRequest) {
     if (isInternalCustomerApi(pathname)) {
       const secret = process.env.INTERNAL_PROXY_SECRET?.trim();
       const provided = request.headers.get("x-internal-proxy-secret")?.trim();
-      if (!secret || !provided || provided !== secret) {
+      if (!secret || !provided || !timingSafeCompare(provided, secret)) {
         return NextResponse.json(
           { error: { message: "Forbidden", code: "FORBIDDEN_DIRECT_ACCESS" } },
           { status: 403 }
