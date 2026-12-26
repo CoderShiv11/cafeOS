@@ -282,6 +282,22 @@ export default function CartPage() {
             </p>
           </div>
 
+          {tableLabel &&
+            permission.status !== "approved" &&
+            permission.status !== "pending" &&
+            permission.attemptsRemaining > 0 && (
+              <button
+                type="button"
+                disabled={permission.requesting}
+                onClick={() => void permission.requestPermission()}
+                className="mt-5 flex min-h-[50px] w-full items-center justify-center gap-2 rounded-xl bg-amber-700 py-3.5 text-base font-semibold text-white shadow-sm transition hover:bg-amber-800 active:scale-[0.99] disabled:opacity-50"
+              >
+                {permission.requesting
+                  ? "Requesting Permission..."
+                  : `Request Permission (${permission.attemptsRemaining} left)`}
+              </button>
+            )}
+
           <button
             type="button"
             disabled={
