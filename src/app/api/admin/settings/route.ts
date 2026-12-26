@@ -54,6 +54,20 @@ export async function PATCH(request: Request) {
     );
   }
 
+  const hasLat =
+    parsed.data.cafe_latitude !== null &&
+    parsed.data.cafe_latitude !== undefined;
+  const hasLng =
+    parsed.data.cafe_longitude !== null &&
+    parsed.data.cafe_longitude !== undefined;
+  if (hasLat !== hasLng) {
+    return jsonError(
+      "Both Cafe Latitude and Cafe Longitude must be provided together.",
+      400,
+      "VALIDATION_ERROR"
+    );
+  }
+
   const db = createSupabaseAdminClient();
   const { data: updated, error } = await db
     .from("cafe_settings")
@@ -68,6 +82,10 @@ export async function PATCH(request: Request) {
       weekly_hours: parsed.data.weekly_hours,
       holidays: parsed.data.holidays,
       session_ttl_minutes: parsed.data.session_ttl_minutes,
+      cafe_latitude: parsed.data.cafe_latitude ?? null,
+      cafe_longitude: parsed.data.cafe_longitude ?? null,
+      allowed_radius_meters: parsed.data.allowed_radius_meters,
+      order_rate_limit_per_session: parsed.data.order_rate_limit_per_session,
     })
     .eq("id", true)
     .select("*")
@@ -84,6 +102,10 @@ export async function PATCH(request: Request) {
     details: {
       is_temporarily_closed: updated.is_temporarily_closed,
       is_accepting_orders: updated.is_accepting_orders,
+      cafe_latitude: updated.cafe_latitude,
+      cafe_longitude: updated.cafe_longitude,
+      allowed_radius_meters: updated.allowed_radius_meters,
+      order_rate_limit_per_session: updated.order_rate_limit_per_session,
     },
     request,
   });

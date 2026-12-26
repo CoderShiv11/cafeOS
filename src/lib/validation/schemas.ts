@@ -89,4 +89,8 @@ export const cafeSettingsSchema = z.object({
     })
   ),
   session_ttl_minutes: z.number().int().min(30).max(720).optional().default(240),
+  cafe_latitude: z.number().finite().min(-90).max(90).nullable().optional(),
+  cafe_longitude: z.number().finite().min(-180).max(180).nullable().optional(),
+  allowed_radius_meters: z.number().int().min(20).max(5000).optional().default(100),
+  order_rate_limit_per_session: z.number().int().min(1).max(100).optional().default(5),
 });

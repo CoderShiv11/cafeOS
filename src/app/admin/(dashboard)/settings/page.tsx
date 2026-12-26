@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Save } from "lucide-react";
+import { MapPin, Save } from "lucide-react";
 import type { CafeSettings } from "@/types/database";
 
 const WEEKDAYS = [
@@ -19,6 +19,7 @@ export default function AdminSettingsPage() {
   const [holidayDate, setHolidayDate] = useState("");
   const [holidayLabel, setHolidayLabel] = useState("");
   const [saving, setSaving] = useState(false);
+  const [locating, setLocating] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -53,6 +54,41 @@ export default function AdminSettingsPage() {
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleUseCurrentLocation = () => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setMessage("Browser geolocation is not supported on this device.");
+      return;
+    }
+    setLocating(true);
+    setMessage(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setSettings((prev) =>
+          prev
+            ? {
+                ...prev,
+                cafe_latitude: Number(pos.coords.latitude.toFixed(6)),
+                cafe_longitude: Number(pos.coords.longitude.toFixed(6)),
+              }
+            : prev
+        );
+        setMessage(
+          `Captured current coordinates (accuracy ~${Math.round(pos.coords.accuracy)}m). Click Save Changes to apply.`
+        );
+        setLocating(false);
+      },
+      (err) => {
+        setMessage(
+          err.code === err.PERMISSION_DENIED
+            ? "Location permission denied. Please enter Cafe Latitude and Longitude manually."
+            : "Could not read your current location. Please enter coordinates manually."
+        );
+        setLocating(false);
+      },
+      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 0 }
+    );
   };
 
   const addHoliday = () => {
@@ -146,6 +182,115 @@ export default function AdminSettingsPage() {
             }
             className="min-h-[40px] w-28 rounded-xl border border-[#e7e0d6] px-3 py-2 text-sm"
           />
+        </div>
+      </div>
+
+      {/* Geofencing & Order Rate Limit */}
+      <div className="space-y-4 rounded-2xl border border-[#e7e0d6] bg-white p-5 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold text-stone-900">
+              Geofencing &amp; Order Rate Limit
+            </h2>
+            <p className="text-xs text-stone-500">
+              Only customers within this radius of the cafe can place orders.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleUseCurrentLocation}
+            disabled={locating}
+            className="flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#e7e0d6] bg-[#faf7f2] px-3 py-1.5 text-xs font-semibold text-[#4a2c1d] hover:bg-[#f4efe6] disabled:opacity-60"
+          >
+            <MapPin className="h-3.5 w-3.5" />
+            <span>{locating ? "Detecting..." : "Use My Current Location"}</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label className="block text-xs font-semibold text-stone-700">
+              Cafe Latitude (-90 to 90)
+            </label>
+            <input
+              type="number"
+              step="any"
+              min={-90}
+              max={90}
+              placeholder="e.g. 12.9716"
+              value={settings.cafe_latitude ?? ""}
+              onChange={(e) =>
+                setSettings({
+                  ...settings,
+                  cafe_latitude:
+                    e.target.value === "" ? null : Number(e.target.value),
+                })
+              }
+              className="mt-1 min-h-[40px] w-full rounded-xl border border-[#e7e0d6] px-3 py-2 text-sm"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-stone-700">
+              Cafe Longitude (-180 to 180)
+            </label>
+            <input
+              type="number"
+              step="any"
+              min={-180}
+              max={180}
+              placeholder="e.g. 77.5946"
+              value={settings.cafe_longitude ?? ""}
+              onChange={(e) =>
+                setSettings({
+                  ...settings,
+                  cafe_longitude:
+                    e.target.value === "" ? null : Number(e.target.value),
+                })
+              }
+              className="mt-1 min-h-[40px] w-full rounded-xl border border-[#e7e0d6] px-3 py-2 text-sm"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-stone-700">
+              Allowed Radius (meters, 20–5000)
+            </label>
+            <input
+              type="number"
+              min={20}
+              max={5000}
+              required
+              value={settings.allowed_radius_meters ?? 100}
+              onChange={(e) =>
+                setSettings({
+                  ...settings,
+                  allowed_radius_meters: Number(e.target.value) || 100,
+                })
+              }
+              className="mt-1 min-h-[40px] w-full rounded-xl border border-[#e7e0d6] px-3 py-2 text-sm"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-stone-700">
+              Max Orders Per Session (per 60 min, 1–100)
+            </label>
+            <input
+              type="number"
+              min={1}
+              max={100}
+              required
+              value={settings.order_rate_limit_per_session ?? 5}
+              onChange={(e) =>
+                setSettings({
+                  ...settings,
+                  order_rate_limit_per_session: Number(e.target.value) || 5,
+                })
+              }
+              className="mt-1 min-h-[40px] w-full rounded-xl border border-[#e7e0d6] px-3 py-2 text-sm"
+            />
+          </div>
         </div>
       </div>
 

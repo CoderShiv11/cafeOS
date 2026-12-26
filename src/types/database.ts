@@ -35,6 +35,10 @@ export interface CafeSettings {
   weekly_hours: Record<string, DayHours>;
   holidays: HolidayEntry[];
   session_ttl_minutes: number;
+  cafe_latitude?: number | null;
+  cafe_longitude?: number | null;
+  allowed_radius_meters?: number;
+  order_rate_limit_per_session?: number;
   updated_at: string;
 }
 
