@@ -6,9 +6,6 @@ const mockRpc = vi.fn();
 const mockAuditInsert = vi.fn().mockResolvedValue({ error: null });
 
 let currentAcceptingOrders = false;
-let currentLat: number | null = 12.9716;
-let currentLng: number | null = 77.5946;
-let currentRadius = 100;
 let currentSessionLimit = 5;
 
 vi.mock("@/lib/security/admin-auth", () => ({
@@ -52,9 +49,6 @@ vi.mock("@/lib/supabase/admin", () => ({
                 data: {
                   is_accepting_orders: currentAcceptingOrders,
                   is_temporarily_closed: false,
-                  cafe_latitude: currentLat,
-                  cafe_longitude: currentLng,
-                  allowed_radius_meters: currentRadius,
                   order_rate_limit_per_session: currentSessionLimit,
                 },
                 error: null,
@@ -110,13 +104,7 @@ describe("Manual Cafe ON/OFF Control", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     currentAcceptingOrders = false;
-    currentLat = 12.9716;
-    currentLng = 77.5946;
-    currentRadius = 100;
     currentSessionLimit = 5;
-    delete process.env.CAFE_LATITUDE;
-    delete process.env.CAFE_LONGITUDE;
-    delete process.env.CAFE_RADIUS_METERS;
   });
 
   it("rejects unauthorized users from toggling cafe ON/OFF", async () => {

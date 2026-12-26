@@ -413,4 +413,93 @@ describe("Staff Table-Session Permission Flow", () => {
       expect(json.data.orderId).toBe("ord-cached-1");
     }
   });
+
+  it("allows admin rejection without approving session, and does not transfer approval across sessions", async () => {
+    const reqId = "11111111-1111-4111-8111-000000000003";
+    permRows.push({
+      id: reqId,
+      table_id: "table-01-from-cookie",
+      session_id: "sess-perm-1",
+      status: "pending",
+      created_at: new Date().toISOString(),
+      expires_at: new Date(Date.now() + 120_000).toISOString(),
+      decided_at: null,
+      decided_by: null,
+    });
+
+    const { PATCH } = await import(
+      "@/app/api/admin/permission-requests/[id]/route"
+    );
+    const rejRes = await PATCH(
+      new Request(`http://localhost/api/admin/permission-requests/${reqId}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ decision: "rejected" }),
+      }),
+      { params: Promise.resolve({ id: reqId }) }
+    );
+    expect(rejRes.status).toBe(200);
+    expect(sessionApproved).toBe(false);
+
+    // Switching to a new unapproved session cannot order
+    mockGetVerifiedSession.mockResolvedValue({
+      sessionId: "sess-perm-2-switched",
+      tableId: "table-02-from-cookie",
+      tableNumber: "02",
+    });
+    const { POST } = await import("@/app/api/orders/route");
+    const orderRes = await POST(
+      new Request("http://localhost/api/orders", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "idempotency-key": "idem-switched-sess-1234",
+        },
+        body: JSON.stringify({
+          items: [
+            { menuItemId: "11111111-1111-1111-1111-111111111111", quantity: 1 },
+          ],
+        }),
+      })
+    );
+    expect(orderRes.status).toBe(403);
+    expect((await orderRes.json()).error.code).toBe("SESSION_NOT_APPROVED");
+  });
+
+  it("enforces rate limits under concurrent order submissions", async () => {
+    sessionApproved = true;
+    sessionApprovedAt = new Date().toISOString();
+    mockGetVerifiedSession.mockResolvedValue({
+      sessionId: `sess-concurrent-${Date.now()}`,
+      tableId: "table-01-from-cookie",
+      tableNumber: "01",
+    });
+
+    const { POST } = await import("@/app/api/orders/route");
+    const results = await Promise.all(
+      Array.from({ length: 7 }, (_, idx) =>
+        POST(
+          new Request("http://localhost/api/orders", {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              "idempotency-key": `idem-conc-${idx}-12345678`,
+            },
+            body: JSON.stringify({
+              items: [
+                {
+                  menuItemId: "11111111-1111-1111-1111-111111111111",
+                  quantity: 1,
+                },
+              ],
+            }),
+          })
+        )
+      )
+    );
+
+    const rateLimited = results.filter((r) => r.status === 429);
+    expect(rateLimited.length).toBeGreaterThanOrEqual(2);
+    expect(rateLimited[0].headers.get("Retry-After")).toBeTruthy();
+  });
 });

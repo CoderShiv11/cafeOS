@@ -21,9 +21,6 @@ vi.mock("@/lib/supabase/admin", () => ({
 describe("API Authorization & Order Creation", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.CAFE_LATITUDE = "12.9716";
-    process.env.CAFE_LONGITUDE = "77.5946";
-    process.env.CAFE_RADIUS_METERS = "100";
     process.env.ORDER_RATE_LIMIT_PER_SESSION = "5";
   });
 
