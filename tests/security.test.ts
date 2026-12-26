@@ -68,14 +68,15 @@ describe("QR & session token security", () => {
     expect(decryptQrToken("tampered.token.value")).toBeNull();
   });
 
-  it("prefers trusted Netlify edge IP over spoofable X-Forwarded-For", () => {
+  it("prefers trusted Cloudflare IP over Netlify/X-Forwarded-For", () => {
     const req = new Request("https://order.otosolutions.in/api/orders", {
       headers: {
         "x-forwarded-for": "1.2.3.4, 5.6.7.8",
         "x-nf-client-connection-ip": "9.9.9.9",
+        "cf-connecting-ip": "8.8.8.8",
       },
     });
-    expect(getClientIp(req)).toBe("9.9.9.9");
+    expect(getClientIp(req)).toBe("8.8.8.8");
   });
 
   it("allows same-origin via x-forwarded-host behind reverse proxy", () => {

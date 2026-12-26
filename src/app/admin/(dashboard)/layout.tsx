@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { requireActiveAdmin } from "@/lib/security/admin-auth";
+import { getAdminAuthResult } from "@/lib/security/admin-auth";
 import { AdminNav } from "@/components/admin/AdminNav";
 
 export const dynamic = "force-dynamic";
@@ -9,9 +9,9 @@ export default async function AdminDashboardLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const admin = await requireActiveAdmin();
+  const { admin, hasAuthUser } = await getAdminAuthResult();
   if (!admin) {
-    redirect("/admin/login");
+    redirect(hasAuthUser ? "/admin/login?error=unauthorized" : "/admin/login");
   }
 
   return (

@@ -1,12 +1,17 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Loader2, Lock, UtensilsCrossed } from "lucide-react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
-export default function AdminLoginPage() {
+function AdminLoginForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const unauthorizedError =
+    searchParams.get("error") === "unauthorized"
+      ? "Your account is not authorized as an active cafe admin. Ask the cafe owner to add your user to the admins table."
+      : null;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -26,7 +31,12 @@ export default function AdminLoginPage() {
       });
 
       if (error) {
-        setErrorMsg("Invalid email or password");
+        const msg = error.message?.toLowerCase() ?? "";
+        if (msg.includes("email not confirmed")) {
+          setErrorMsg("Email is not confirmed yet. Please confirm the user in Supabase Auth.");
+        } else {
+          setErrorMsg("Invalid email or password");
+        }
         setLoading(false);
         return;
       }
@@ -38,6 +48,8 @@ export default function AdminLoginPage() {
       setLoading(false);
     }
   };
+
+  const displayedError = errorMsg ?? unauthorizedError;
 
   return (
     <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center px-5 py-12">
@@ -83,9 +95,9 @@ export default function AdminLoginPage() {
             />
           </div>
 
-          {errorMsg && (
+          {displayedError && (
             <p className="rounded-xl bg-rose-50 px-3 py-2.5 text-xs font-medium text-rose-800">
-              {errorMsg}
+              {displayedError}
             </p>
           )}
 
@@ -104,5 +116,13 @@ export default function AdminLoginPage() {
         </form>
       </div>
     </main>
+  );
+}
+
+export default function AdminLoginPage() {
+  return (
+    <Suspense fallback={null}>
+      <AdminLoginForm />
+    </Suspense>
   );
 }

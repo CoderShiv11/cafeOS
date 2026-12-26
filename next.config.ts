@@ -33,6 +33,7 @@ const nextConfig: NextConfig = {
     ? { allowedDevOrigins: ["10.243.73.174"] }
     : {}),
   images: {
+    unoptimized: true,
     remotePatterns: [
       {
         protocol: "https",
