@@ -93,6 +93,34 @@ function playTwoToneChime(ctx: AudioContext) {
   }
 }
 
+function playPermissionAlertSound(ctx: AudioContext) {
+  try {
+    if (ctx.state === "suspended") {
+      void ctx.resume();
+    }
+    const now = ctx.currentTime;
+    const notes = [
+      { freq: 587.33, start: 0, dur: 0.14 },
+      { freq: 783.99, start: 0.15, dur: 0.14 },
+      { freq: 987.77, start: 0.3, dur: 0.24 },
+    ];
+    for (const n of notes) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(n.freq, now + n.start);
+      gain.gain.setValueAtTime(0.28, now + n.start);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + n.start + n.dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + n.start);
+      osc.stop(now + n.start + n.dur + 0.02);
+    }
+  } catch {
+    // Ignore audio errors
+  }
+}
+
 export default function AdminOrdersPage() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [summary, setSummary] = useState<SummaryStats | null>(null);
@@ -114,7 +142,10 @@ export default function AdminOrdersPage() {
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
   const knownIdsRef = useRef<Set<string>>(new Set());
+  const knownPermIdsRef = useRef<Set<string>>(new Set());
   const initialLoadedRef = useRef(false);
+  const initialPermLoadedRef = useRef(false);
+  const permSoundUntilRef = useRef<number>(0);
   const audioCtxRef = useRef<AudioContext | null>(null);
 
   const ensureAudioUnlocked = useCallback(() => {
@@ -139,6 +170,12 @@ export default function AdminOrdersPage() {
     if (mutedRef.current) return;
     const ctx = ensureAudioUnlocked();
     if (ctx) playTwoToneChime(ctx);
+  }, [ensureAudioUnlocked]);
+
+  const triggerPermissionSound = useCallback(() => {
+    if (mutedRef.current) return;
+    const ctx = ensureAudioUnlocked();
+    if (ctx) playPermissionAlertSound(ctx);
   }, [ensureAudioUnlocked]);
 
   useEffect(() => {
@@ -213,12 +250,27 @@ export default function AdminOrdersPage() {
       });
       const json = await res.json();
       if (res.ok && json.data?.requests) {
-        setPermissionRequests(json.data.requests);
+        const list = json.data.requests as PendingPermissionRequest[];
+        let hasNewPerm = false;
+        for (const r of list) {
+          if (!knownPermIdsRef.current.has(r.id)) {
+            knownPermIdsRef.current.add(r.id);
+            if (initialPermLoadedRef.current) {
+              hasNewPerm = true;
+            }
+          }
+        }
+        initialPermLoadedRef.current = true;
+        if (hasNewPerm) {
+          permSoundUntilRef.current = Date.now() + 20_000;
+          triggerPermissionSound();
+        }
+        setPermissionRequests(list);
       }
     } catch {
       // Keep existing state on transient error
     }
-  }, []);
+  }, [triggerPermissionSound]);
 
   useEffect(() => {
     fetchOrders();
@@ -255,6 +307,18 @@ export default function AdminOrdersPage() {
     }, 2500);
     return () => clearInterval(interval);
   }, [hasNewOrders, muted, triggerChime]);
+
+  // Play distinct permission-request alert for 20s while pending requests exist
+  const hasPendingPermissions = permissionRequests.length > 0;
+  useEffect(() => {
+    if (!hasPendingPermissions || muted) return;
+    const interval = setInterval(() => {
+      if (Date.now() < permSoundUntilRef.current) {
+        triggerPermissionSound();
+      }
+    }, 2500);
+    return () => clearInterval(interval);
+  }, [hasPendingPermissions, muted, triggerPermissionSound]);
 
   useEffect(() => {
     const supabase = createSupabaseBrowserClient();
@@ -294,8 +358,11 @@ export default function AdminOrdersPage() {
         { event: "*", schema: "public", table: "table_permission_requests" },
         (payload) => {
           if (payload.eventType === "INSERT") {
+            const row = payload.new as { id?: string } | null;
+            if (row?.id) knownPermIdsRef.current.add(row.id);
+            permSoundUntilRef.current = Date.now() + 20_000;
             setNewOrderAlert("A table is requesting permission to order!");
-            triggerChime();
+            triggerPermissionSound();
           }
           void fetchPermissionRequests();
         }
@@ -338,7 +405,7 @@ export default function AdminOrdersPage() {
       window.removeEventListener("online", handleOnline);
       void supabase.removeChannel(channel);
     };
-  }, [fetchOrders, fetchPermissionRequests, triggerChime]);
+  }, [fetchOrders, fetchPermissionRequests, triggerChime, triggerPermissionSound]);
 
   const handleStatusChange = async (
     order: Order,
