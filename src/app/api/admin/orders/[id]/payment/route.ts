@@ -33,11 +33,38 @@ export async function PATCH(
       return jsonError(mapped.message, mapped.status, mapped.code);
     }
 
+    const paidOrder = data as { table_id?: string } | null;
+    if (paidOrder?.table_id && typeof db.from === "function") {
+      const sessTable = db.from("ordering_sessions");
+      if (sessTable && typeof sessTable.update === "function") {
+        await sessTable
+          .update({
+            is_active: false,
+            approved_session: false,
+            approved_at: null,
+          })
+          .eq("table_id", paidOrder.table_id)
+          .eq("is_active", true);
+      }
+
+      const permTable = db.from("table_permission_requests");
+      if (permTable && typeof permTable.update === "function") {
+        await permTable
+          .update({ status: "expired" })
+          .eq("table_id", paidOrder.table_id)
+          .eq("status", "pending");
+      }
+    }
+
     await logAdminAction({
       adminId: admin.id,
       action: "ORDER_MARKED_PAID",
       entityType: "orders",
       entityId: id,
+      details: {
+        tableId: paidOrder?.table_id ?? null,
+        sessionAutoReset: Boolean(paidOrder?.table_id),
+      },
       request,
     });
 
