@@ -2,6 +2,7 @@ import { z } from "zod";
 import { requireActiveAdmin } from "@/lib/security/admin-auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { assertSameOrigin } from "@/lib/security/csrf";
+import { logAdminAction } from "@/lib/security/audit-log";
 import { jsonOk, jsonError, mapRpcError } from "@/lib/http/response";
 
 export async function PATCH(
@@ -31,6 +32,14 @@ export async function PATCH(
       const mapped = mapRpcError(error);
       return jsonError(mapped.message, mapped.status, mapped.code);
     }
+
+    await logAdminAction({
+      adminId: admin.id,
+      action: "ORDER_MARKED_PAID",
+      entityType: "orders",
+      entityId: id,
+      request,
+    });
 
     return jsonOk({ order: data });
   } catch (err) {

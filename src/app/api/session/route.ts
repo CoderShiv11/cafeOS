@@ -1,12 +1,19 @@
 import { getVerifiedOrderingSession } from "@/lib/security/session";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { forwardToInternalBackendIfStorefront } from "@/lib/security/internal-proxy";
 import { evaluateCafeOpenStatus } from "@/lib/business/hours";
 import { jsonOk, jsonError } from "@/lib/http/response";
 import type { CafeSettings } from "@/types/database";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(request: Request) {
+  const proxied = await forwardToInternalBackendIfStorefront(
+    request,
+    "/api/session"
+  );
+  if (proxied) return proxied;
+
   try {
     const session = await getVerifiedOrderingSession();
     const db = createSupabaseAdminClient();

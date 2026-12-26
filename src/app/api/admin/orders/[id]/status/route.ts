@@ -3,6 +3,7 @@ import { requireActiveAdmin } from "@/lib/security/admin-auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { transitionOrderSchema } from "@/lib/validation/schemas";
 import { assertSameOrigin } from "@/lib/security/csrf";
+import { logAdminAction } from "@/lib/security/audit-log";
 import { jsonOk, jsonError, mapRpcError } from "@/lib/http/response";
 
 export async function PATCH(
@@ -50,6 +51,19 @@ export async function PATCH(
       const mapped = mapRpcError(error);
       return jsonError(mapped.message, mapped.status, mapped.code);
     }
+
+    await logAdminAction({
+      adminId: admin.id,
+      action: "ORDER_STATUS_TRANSITIONED",
+      entityType: "orders",
+      entityId: id,
+      details: {
+        newStatus: parsed.data.status,
+        expectedVersion: parsed.data.expectedVersion,
+        reason: parsed.data.reason ?? null,
+      },
+      request,
+    });
 
     return jsonOk({ order: data });
   } catch (err) {

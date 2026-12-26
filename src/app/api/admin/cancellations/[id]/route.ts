@@ -3,6 +3,7 @@ import { requireActiveAdmin } from "@/lib/security/admin-auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { reviewCancellationSchema } from "@/lib/validation/schemas";
 import { assertSameOrigin } from "@/lib/security/csrf";
+import { logAdminAction } from "@/lib/security/audit-log";
 import { jsonOk, jsonError, mapRpcError } from "@/lib/http/response";
 
 export async function PATCH(
@@ -49,6 +50,18 @@ export async function PATCH(
       const mapped = mapRpcError(error);
       return jsonError(mapped.message, mapped.status, mapped.code);
     }
+
+    await logAdminAction({
+      adminId: admin.id,
+      action: "CANCELLATION_REVIEWED",
+      entityType: "cancellation_requests",
+      entityId: id,
+      details: {
+        decision: parsed.data.decision,
+        note: parsed.data.note ?? null,
+      },
+      request,
+    });
 
     return jsonOk({ cancellationRequest: data });
   } catch (err) {

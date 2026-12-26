@@ -1,0 +1,76 @@
+services:
+  # Admin Frontend + Backend (ONLY service with SUPABASE_SERVICE_ROLE_KEY & DB write access)
+  admin:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY}
+        NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL}
+    container_name: cafeos-admin
+    restart: unless-stopped
+    environment:
+      APP_MODE: admin
+      PORT: "3001"
+      NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY}
+      NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY}
+      SESSION_SECRET: ${SESSION_SECRET}
+      INTERNAL_PROXY_SECRET: ${INTERNAL_PROXY_SECRET}
+      TOTP_ENCRYPTION_KEY: ${TOTP_ENCRYPTION_KEY}
+      ADMIN_OTP_SECRET: ${ADMIN_OTP_SECRET}
+      REQUIRE_LOGIN_OTP: ${REQUIRE_LOGIN_OTP:-true}
+      REQUIRE_ADMIN_TOTP: ${REQUIRE_ADMIN_TOTP:-true}
+      OTP_WEBHOOK_URL: ${OTP_WEBHOOK_URL:-}
+    # Admin panel is bound to localhost ONLY (not exposed to public 0.0.0.0)
+    ports:
+      - "127.0.0.1:3001:3001"
+    networks:
+      - cafeos_internal
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  # Customer Storefront (Least-privilege: NO SUPABASE_SERVICE_ROLE_KEY, read-only anon + internal proxy)
+  storefront:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY}
+        NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL}
+    container_name: cafeos-storefront
+    restart: unless-stopped
+    depends_on:
+      admin:
+        condition: service_healthy
+    environment:
+      APP_MODE: storefront
+      PORT: "3000"
+      NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY}
+      NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL}
+      SESSION_SECRET: ${SESSION_SECRET}
+      INTERNAL_BACKEND_URL: http://admin:3001
+      INTERNAL_PROXY_SECRET: ${INTERNAL_PROXY_SECRET}
+    # Only the storefront port is forwarded publicly
+    ports:
+      - "3000:3000"
+    networks:
+      - cafeos_internal
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+networks:
+  cafeos_internal:
+    driver: bridge

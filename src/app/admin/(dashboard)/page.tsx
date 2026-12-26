@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Bell,
   CheckCircle2,
+  Power,
   RefreshCw,
   Search,
   Trash2,
@@ -66,6 +67,8 @@ export default function AdminOrdersPage() {
   const [newOrderAlert, setNewOrderAlert] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [isAcceptingOrders, setIsAcceptingOrders] = useState<boolean | null>(null);
+  const [togglingCafe, setTogglingCafe] = useState(false);
 
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
@@ -150,9 +153,22 @@ export default function AdminOrdersPage() {
     }
   }, [statusFilter, paymentFilter, search, triggerChime]);
 
+  const fetchCafeToggleStatus = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/settings", { cache: "no-store" });
+      const json = await res.json();
+      if (res.ok && json.data?.settings) {
+        setIsAcceptingOrders(Boolean(json.data.settings.is_accepting_orders));
+      }
+    } catch {
+      // Keep existing state on transient network error
+    }
+  }, []);
+
   useEffect(() => {
     fetchOrders();
-  }, [fetchOrders]);
+    void fetchCafeToggleStatus();
+  }, [fetchOrders, fetchCafeToggleStatus]);
 
   // Keep chiming every 2.5s while any NEW (unaccepted) order exists, until accepted or muted
   const hasNewOrders =
@@ -197,6 +213,16 @@ export default function AdminOrdersPage() {
             triggerChime();
           }
           void fetchOrders();
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "cafe_settings" },
+        (payload) => {
+          const row = payload.new as { is_accepting_orders?: boolean } | null;
+          if (typeof row?.is_accepting_orders === "boolean") {
+            setIsAcceptingOrders(row.is_accepting_orders);
+          }
         }
       )
       .subscribe((status) => {
@@ -329,8 +355,82 @@ export default function AdminOrdersPage() {
     }
   };
 
+  const handleToggleCafeOrders = async () => {
+    if (togglingCafe || isAcceptingOrders === null) return;
+    const nextValue = !isAcceptingOrders;
+    setTogglingCafe(true);
+    setActionError(null);
+    try {
+      const res = await fetch("/api/admin/settings/toggle", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ is_accepting_orders: nextValue }),
+      });
+      const json = await res.json();
+      if (!res.ok || json.error) {
+        setActionError(
+          json.error?.message ?? "Failed to update Cafe ON/OFF status"
+        );
+        return;
+      }
+      setIsAcceptingOrders(Boolean(json.data?.is_accepting_orders));
+    } catch {
+      setActionError("Network error while updating Cafe ON/OFF status.");
+    } finally {
+      setTogglingCafe(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
+      {/* Manual Cafe ON/OFF Control */}
+      <div
+        className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 shadow-sm ${
+          isAcceptingOrders
+            ? "border-emerald-300 bg-emerald-50"
+            : "border-rose-300 bg-rose-50"
+        }`}
+      >
+        <div className="flex items-center gap-3">
+          <span
+            className={`flex h-10 w-10 items-center justify-center rounded-xl text-white ${
+              isAcceptingOrders ? "bg-emerald-700" : "bg-rose-700"
+            }`}
+          >
+            <Power className="h-5 w-5" />
+          </span>
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wider text-stone-600">
+              Manual Cafe Ordering Control
+            </p>
+            <p className="text-sm font-bold text-stone-900">
+              {isAcceptingOrders === null
+                ? "Loading status..."
+                : isAcceptingOrders
+                  ? "Cafe is ON — Accepting New Orders"
+                  : "Cafe is OFF — Not Accepting New Orders"}
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleToggleCafeOrders}
+          disabled={togglingCafe || isAcceptingOrders === null}
+          className={`min-h-[44px] rounded-xl px-5 py-2.5 text-xs font-bold text-white shadow-sm transition disabled:opacity-60 ${
+            isAcceptingOrders
+              ? "bg-rose-700 hover:bg-rose-800"
+              : "bg-emerald-700 hover:bg-emerald-800"
+          }`}
+        >
+          {togglingCafe
+            ? "Updating..."
+            : isAcceptingOrders
+              ? "Turn Cafe OFF"
+              : "Turn Cafe ON"}
+        </button>
+      </div>
+
       {/* Top Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>

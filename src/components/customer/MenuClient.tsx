@@ -16,6 +16,7 @@ import { useCart } from "@/components/customer/CartContext";
 import { FoodImage } from "@/components/ui/FoodImage";
 import { useToast } from "@/components/ui/ToastProvider";
 import { formatPaise } from "@/lib/business/money";
+import { useCafeOpenStatus } from "@/lib/hooks/useCafeOpenStatus";
 
 export interface MenuCategoryDto {
   id: string;
@@ -115,7 +116,10 @@ export function MenuClient({
     setActiveItem(null);
   };
 
-  const canOrder = openStatus?.canOrder ?? false;
+  const { canOrder, closedMessage } = useCafeOpenStatus(
+    openStatus?.canOrder ?? false,
+    openStatus?.message ?? null
+  );
 
   return (
     <div className="min-h-screen pb-28">
@@ -210,14 +214,13 @@ export function MenuClient({
           </div>
         )}
 
-        {openStatus && !openStatus.canOrder && (
+        {!canOrder && (
           <div className="flex items-start gap-2.5 rounded-2xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-950">
             <Clock className="mt-0.5 h-4 w-4 shrink-0" />
             <div>
-              <p className="font-semibold">{openStatus.message}</p>
-              {openStatus.nextOpeningText && (
-                <p className="mt-0.5">Next opening: {openStatus.nextOpeningText}</p>
-              )}
+              <p className="font-semibold">
+                {closedMessage ?? "Cafe is currently not accepting orders."}
+              </p>
             </div>
           </div>
         )}

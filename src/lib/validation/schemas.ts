@@ -5,6 +5,9 @@ export const qrVerifySchema = z.object({
 });
 
 export const createOrderSchema = z.object({
+  lat: z.number().finite().min(-90).max(90),
+  lng: z.number().finite().min(-180).max(180),
+  accuracy: z.number().finite().nonnegative(),
   items: z
     .array(
       z.object({

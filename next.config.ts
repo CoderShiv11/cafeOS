@@ -29,6 +29,7 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  output: "standalone",
   ...(process.env.NODE_ENV === "development"
     ? { allowedDevOrigins: ["10.243.73.174"] }
     : {}),

@@ -1,4 +1,4 @@
-import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { createSupabaseAnonClient } from "@/lib/supabase/anon";
 import { evaluateCafeOpenStatus } from "@/lib/business/hours";
 import { jsonOk, jsonError } from "@/lib/http/response";
 import type { CafeSettings } from "@/types/database";
@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    const db = createSupabaseAdminClient();
+    const db = createSupabaseAnonClient();
 
     const [{ data: categories, error: catErr }, { data: items, error: itemErr }, { data: settings }] =
       await Promise.all([

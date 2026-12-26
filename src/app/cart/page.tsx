@@ -15,13 +15,13 @@ import {
 import { useCart } from "@/components/customer/CartContext";
 import { FoodImage } from "@/components/ui/FoodImage";
 import { formatPaise } from "@/lib/business/money";
+import { useCafeOpenStatus } from "@/lib/hooks/useCafeOpenStatus";
 
 export default function CartPage() {
   const router = useRouter();
   const { items, totalPaise, updateQuantity, removeItem, clearCart } = useCart();
   const [tableLabel, setTableLabel] = useState<string | null>(null);
-  const [canOrder, setCanOrder] = useState<boolean>(true);
-  const [closedMsg, setClosedMsg] = useState<string | null>(null);
+  const { canOrder, closedMessage: closedMsg } = useCafeOpenStatus(true, null);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -42,15 +42,63 @@ export default function CartPage() {
         } else {
           setTableLabel(null);
         }
-        if (json.data?.openStatus) {
-          setCanOrder(json.data.openStatus.canOrder);
-          if (!json.data.openStatus.canOrder) {
-            setClosedMsg(json.data.openStatus.message);
-          }
-        }
       })
       .catch(() => {});
   }, []);
+
+  const getCustomerCoordinates = (): Promise<{
+    lat: number;
+    lng: number;
+    accuracy: number;
+  }> =>
+    new Promise((resolve, reject) => {
+      if (typeof navigator === "undefined" || !navigator.geolocation) {
+        reject(
+          new Error(
+            "Location services are not supported on this browser. Please ask cafe staff to place your order."
+          )
+        );
+        return;
+      }
+
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          resolve({
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+            accuracy: pos.coords.accuracy,
+          });
+        },
+        (err) => {
+          if (err.code === err.PERMISSION_DENIED) {
+            reject(
+              new Error(
+                "Location permission was denied. Please enable location access in your browser settings to verify you are at the cafe, or ask cafe staff to place your order."
+              )
+            );
+            return;
+          }
+          if (err.code === err.TIMEOUT) {
+            reject(
+              new Error(
+                "Location check timed out. Please move near a window or enable precise location, or ask cafe staff to place your order."
+              )
+            );
+            return;
+          }
+          reject(
+            new Error(
+              "Could not determine your location. Please enable location services or ask cafe staff to place your order."
+            )
+          );
+        },
+        {
+          enableHighAccuracy: true,
+          timeout: 10_000,
+          maximumAge: 0,
+        }
+      );
+    });
 
   const handlePlaceOrder = async () => {
     if (submitting || items.length === 0) return;
@@ -58,6 +106,8 @@ export default function CartPage() {
     setErrorMsg(null);
 
     try {
+      const coords = await getCustomerCoordinates();
+
       const res = await fetch("/api/orders", {
         method: "POST",
         headers: {
@@ -65,6 +115,9 @@ export default function CartPage() {
           "Idempotency-Key": idempotencyKeyRef.current,
         },
         body: JSON.stringify({
+          lat: coords.lat,
+          lng: coords.lng,
+          accuracy: coords.accuracy,
           items: items.map((i) => ({
             menuItemId: i.menuItemId,
             quantity: i.quantity,
@@ -85,9 +138,11 @@ export default function CartPage() {
 
       clearCart();
       router.replace(`/order/${json.data.trackingToken}`);
-    } catch {
+    } catch (err) {
       setErrorMsg(
-        "Network error while placing your order. Your cart is safe — tap Place Order again to retry safely."
+        err instanceof Error
+          ? err.message
+          : "Network error while placing your order. Your cart is safe — tap Place Order again to retry safely."
       );
       setSubmitting(false);
     }

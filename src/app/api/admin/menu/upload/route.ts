@@ -2,6 +2,7 @@ import crypto from "crypto";
 import { requireActiveAdmin } from "@/lib/security/admin-auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { assertSameOrigin } from "@/lib/security/csrf";
+import { logAdminAction } from "@/lib/security/audit-log";
 import { jsonOk, jsonError } from "@/lib/http/response";
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024; // 2 MB
@@ -75,5 +76,12 @@ export async function POST(request: Request) {
   }
 
   const { data: publicData } = db.storage.from("menu-images").getPublicUrl(fileName);
+  await logAdminAction({
+    adminId: admin.id,
+    action: "MENU_IMAGE_UPLOADED",
+    entityType: "storage",
+    details: { fileName, mimeType: file.type, sizeBytes: file.size },
+    request,
+  });
   return jsonOk({ url: publicData.publicUrl }, 201);
 }

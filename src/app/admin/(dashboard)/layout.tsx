@@ -9,9 +9,12 @@ export default async function AdminDashboardLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const { admin, hasAuthUser } = await getAdminAuthResult();
+  const { admin, hasAuthUser, requires2fa } = await getAdminAuthResult();
   if (!admin) {
     redirect(hasAuthUser ? "/admin/login?error=unauthorized" : "/admin/login");
+  }
+  if (requires2fa) {
+    redirect("/admin/login?step=2fa");
   }
 
   return (

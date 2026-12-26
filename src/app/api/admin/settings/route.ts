@@ -3,6 +3,7 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { cafeSettingsSchema } from "@/lib/validation/schemas";
 import { evaluateCafeOpenStatus } from "@/lib/business/hours";
 import { assertSameOrigin } from "@/lib/security/csrf";
+import { logAdminAction } from "@/lib/security/audit-log";
 import { jsonOk, jsonError } from "@/lib/http/response";
 import type { CafeSettings } from "@/types/database";
 
@@ -76,14 +77,15 @@ export async function PATCH(request: Request) {
     return jsonError("Failed to update cafe settings", 500, "DB_ERROR");
   }
 
-  await db.from("admin_activity_logs").insert({
-    admin_id: admin.id,
+  await logAdminAction({
+    adminId: admin.id,
     action: "UPDATE_CAFE_SETTINGS",
-    entity_type: "cafe_settings",
-    metadata: {
+    entityType: "cafe_settings",
+    details: {
       is_temporarily_closed: updated.is_temporarily_closed,
       is_accepting_orders: updated.is_accepting_orders,
     },
+    request,
   });
 
   return jsonOk({

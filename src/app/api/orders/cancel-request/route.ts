@@ -1,8 +1,14 @@
+import { NextResponse } from "next/server";
 import { getVerifiedOrderingSession } from "@/lib/security/session";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { cancelRequestSchema } from "@/lib/validation/schemas";
 import { sha256Hex } from "@/lib/security/tokens";
-import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
+import {
+  checkCompoundingRateLimit,
+  getClientIp,
+  rateLimitHeaders,
+} from "@/lib/security/rate-limit";
+import { forwardToInternalBackendIfStorefront } from "@/lib/security/internal-proxy";
 import { assertSameOrigin } from "@/lib/security/csrf";
 import { jsonOk, jsonError } from "@/lib/http/response";
 
@@ -12,10 +18,30 @@ export async function POST(request: Request) {
   }
 
   const ip = getClientIp(request);
-  const rl = checkRateLimit(`cancel:${ip}`, 10, 60_000);
+  const rl = await checkCompoundingRateLimit(`cancel:${ip}`, {
+    limit: 10,
+    windowSeconds: 60,
+    basePenaltySeconds: 60,
+    maxPenaltySeconds: 3600,
+  });
   if (!rl.allowed) {
-    return jsonError("Too many requests", 429, "RATE_LIMITED");
+    return NextResponse.json(
+      {
+        data: null,
+        error: {
+          message: `Too many requests. Please wait ${rl.retryAfterSeconds}s.`,
+          code: "RATE_LIMITED",
+        },
+      },
+      { status: 429, headers: rateLimitHeaders(rl) }
+    );
   }
+
+  const proxied = await forwardToInternalBackendIfStorefront(
+    request,
+    "/api/orders/cancel-request"
+  );
+  if (proxied) return proxied;
 
   const session = await getVerifiedOrderingSession();
   if (!session) {

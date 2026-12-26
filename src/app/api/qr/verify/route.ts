@@ -5,7 +5,12 @@ import {
   getSessionCookieOptions,
   ORDER_SESSION_COOKIE,
 } from "@/lib/security/session";
-import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
+import {
+  checkCompoundingRateLimit,
+  getClientIp,
+  rateLimitHeaders,
+} from "@/lib/security/rate-limit";
+import { forwardToInternalBackendIfStorefront } from "@/lib/security/internal-proxy";
 import { assertSameOrigin } from "@/lib/security/csrf";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { evaluateCafeOpenStatus } from "@/lib/business/hours";
@@ -18,10 +23,30 @@ export async function POST(request: Request) {
   }
 
   const ip = getClientIp(request);
-  const rl = checkRateLimit(`qr:${ip}`, 30, 60_000);
+  const rl = await checkCompoundingRateLimit(`qr:${ip}`, {
+    limit: 30,
+    windowSeconds: 60,
+    basePenaltySeconds: 30,
+    maxPenaltySeconds: 3600,
+  });
   if (!rl.allowed) {
-    return jsonError("Too many requests. Please wait a moment.", 429, "RATE_LIMITED");
+    return NextResponse.json(
+      {
+        data: null,
+        error: {
+          message: `Too many requests. Please wait ${rl.retryAfterSeconds}s.`,
+          code: "RATE_LIMITED",
+        },
+      },
+      { status: 429, headers: rateLimitHeaders(rl) }
+    );
   }
+
+  const proxied = await forwardToInternalBackendIfStorefront(
+    request,
+    "/api/qr/verify"
+  );
+  if (proxied) return proxied;
 
   let body: unknown;
   try {

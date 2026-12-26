@@ -8,6 +8,7 @@ import {
   LogOut,
   QrCode,
   Settings,
+  ShieldCheck,
   UtensilsCrossed,
 } from "lucide-react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
@@ -18,6 +19,7 @@ const NAV_ITEMS = [
   { href: "/admin/tables", label: "Tables", icon: QrCode },
   { href: "/admin/settings", label: "Settings", icon: Settings },
   { href: "/admin/reports", label: "Reports", icon: BarChart3 },
+  { href: "/admin/security", label: "Security", icon: ShieldCheck },
 ];
 
 export function AdminNav({ adminName }: { adminName: string }) {
@@ -25,6 +27,7 @@ export function AdminNav({ adminName }: { adminName: string }) {
   const router = useRouter();
 
   const handleSignOut = async () => {
+    await fetch("/api/admin/auth/logout", { method: "POST" }).catch(() => null);
     const supabase = createSupabaseBrowserClient();
     await supabase.auth.signOut();
     router.replace("/admin/login");
@@ -91,7 +94,7 @@ export function AdminNav({ adminName }: { adminName: string }) {
         aria-label="Admin mobile navigation"
         className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-[#e7e0d6] bg-white md:hidden"
       >
-        <div className="grid grid-cols-5">
+        <div className="grid grid-cols-6">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active =
@@ -102,18 +105,18 @@ export function AdminNav({ adminName }: { adminName: string }) {
               <Link
                 key={item.href}
                 href={item.href}
-                className={`flex min-h-[56px] flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[11px] font-semibold transition ${
+                className={`flex min-h-[56px] flex-col items-center justify-center gap-0.5 px-0.5 py-1.5 text-[10px] font-semibold transition sm:text-[11px] ${
                   active ? "text-[#4a2c1d]" : "text-stone-500"
                 }`}
               >
                 <span
-                  className={`flex h-7 w-10 items-center justify-center rounded-full ${
+                  className={`flex h-7 w-9 items-center justify-center rounded-full ${
                     active ? "bg-[#f4efe6]" : ""
                   }`}
                 >
                   <Icon className="h-4 w-4" />
                 </span>
-                <span>{item.label}</span>
+                <span className="truncate max-w-full">{item.label}</span>
               </Link>
             );
           })}

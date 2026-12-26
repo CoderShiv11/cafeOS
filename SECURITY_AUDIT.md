@@ -27,3 +27,11 @@
    - [ ] HTTPS enforced on custom subdomain (`order.otosolutions.in`).
    - [ ] Menu image uploads limited to JPEG/PNG/WebP <= 2 MB.
    - [ ] GitHub Secrets `SUPABASE_DB_URL` and `BACKUP_PASSPHRASE` configured and nightly backup tested.
+
+6. **Geofencing, Atomic Order Rate Limits & Audit Privacy**
+   - [ ] Server-only `CAFE_LATITUDE`, `CAFE_LONGITUDE`, `CAFE_RADIUS_METERS` configured (order endpoint fails closed if missing/invalid).
+   - [ ] `POST /api/orders` rejects missing coordinates (`LOCATION_REQUIRED`), accuracy > 150m (`LOCATION_ACCURACY_TOO_LOW`), and out-of-range coordinates (`OUTSIDE_CAFE_RANGE`).
+   - [ ] Raw customer coordinates and raw client IPs are never stored; only `location_verified`, `client_ip_hash`, and `distance_bucket` are recorded.
+   - [ ] `order_rate_limits` migration (`20261226001200_order_rate_limits_and_location_log.sql`) applied with RLS enabled and `check_order_rate_limit` restricted to `service_role`.
+   - [ ] Per-session (5/60m), per-device (10/60m), and per-IP (30/60m) atomic limits return `429` with `Retry-After`.
+   - [ ] Staff confirmation screen still requires manual confirmation for every order (`NEW` -> `ACCEPTED`).

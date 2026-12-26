@@ -1,18 +1,45 @@
+import { NextResponse } from "next/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { sha256Hex } from "@/lib/security/tokens";
-import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
+import {
+  checkCompoundingRateLimit,
+  getClientIp,
+  rateLimitHeaders,
+} from "@/lib/security/rate-limit";
+import { forwardToInternalBackendIfStorefront } from "@/lib/security/internal-proxy";
 import { jsonOk, jsonError } from "@/lib/http/response";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   const ip = getClientIp(request);
-  const rl = checkRateLimit(`track:${ip}`, 60, 60_000);
+  const rl = await checkCompoundingRateLimit(`track:${ip}`, {
+    limit: 60,
+    windowSeconds: 60,
+    basePenaltySeconds: 30,
+    maxPenaltySeconds: 1800,
+  });
   if (!rl.allowed) {
-    return jsonError("Too many requests", 429, "RATE_LIMITED");
+    return NextResponse.json(
+      {
+        data: null,
+        error: {
+          message: `Too many requests. Please wait ${rl.retryAfterSeconds}s.`,
+          code: "RATE_LIMITED",
+        },
+      },
+      { status: 429, headers: rateLimitHeaders(rl) }
+    );
   }
 
-  const { searchParams } = new URL(request.url);
+  const url = new URL(request.url);
+  const proxied = await forwardToInternalBackendIfStorefront(
+    request,
+    `/api/orders/track${url.search}`
+  );
+  if (proxied) return proxied;
+
+  const { searchParams } = url;
   const token = searchParams.get("token")?.trim();
   if (!token || token.length < 16 || token.length > 128) {
     return jsonError("Invalid order tracking token", 400, "INVALID_TOKEN");
