@@ -128,9 +128,7 @@ export async function POST(request: Request) {
           .maybeSingle(),
         db
           .from("cafe_settings")
-          .select(
-            "is_accepting_orders, is_temporarily_closed, order_rate_limit_per_session"
-          )
+          .select("*")
           .eq("id", true)
           .maybeSingle(),
       ]);
