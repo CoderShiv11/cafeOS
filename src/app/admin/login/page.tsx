@@ -72,6 +72,12 @@ function AdminLoginForm() {
 
   const routeByAuthStatus = async () => {
     const res = await fetch("/api/admin/auth/status", { cache: "no-store" });
+    if (!res.ok) {
+      setErrorMsg(
+        "Server authentication check failed. Verify SUPABASE_SERVICE_ROLE_KEY and SESSION_SECRET are configured."
+      );
+      return;
+    }
     const json = await res.json();
     const status = json.data as AuthStatusData | undefined;
     if (!status || !status.authenticated) {
@@ -133,8 +139,15 @@ function AdminLoginForm() {
 
       await routeByAuthStatus();
       setLoading(false);
-    } catch {
-      setErrorMsg("Login failed. Please try again.");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "";
+      if (msg.includes("NEXT_PUBLIC_SUPABASE")) {
+        setErrorMsg(
+          "Supabase public environment variables are missing from this build. Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY and rebuild."
+        );
+      } else {
+        setErrorMsg("Login failed. Please try again.");
+      }
       setLoading(false);
     }
   };
