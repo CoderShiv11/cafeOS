@@ -29,18 +29,49 @@ export async function PATCH(
     });
 
     if (error) {
-      // If the RPC failed due to a schema mismatch (e.g., admin_activity_logs.metadata missing
-      // before migration 20261227000100 is applied), perform an atomic conditional update fallback.
       const pgCode = (error as { code?: string }).code;
       const errMsg = error.message ?? "";
       if (pgCode === "42703" || errMsg.includes("admin_activity_logs")) {
+        // Try transactional RPC fallback first if deployed
+        const txRes = (await db.rpc("mark_order_paid_tx", {
+          p_order_id: id,
+          p_admin_id: admin.id,
+        })) as { data?: unknown; error?: { code?: string; message?: string } | null } | undefined;
+        const txData = txRes?.data;
+        const txErr = txRes?.error;
+
+        if (txRes && !txErr && txData) {
+          await logAdminAction({
+            adminId: admin.id,
+            action: "ORDER_MARKED_PAID",
+            entityType: "orders",
+            entityId: id,
+            request,
+          });
+          return jsonOk({ order: txData });
+        }
+
+        if (
+          txErr &&
+          txErr.code !== "42883" &&
+          txErr.code !== "PGRST202" &&
+          txErr.code !== "42703"
+        ) {
+          const mappedTx = mapRpcError(txErr);
+          return jsonError(mappedTx.message, mappedTx.status, mappedTx.code);
+        }
+
+        // Fallback when transactional RPC is not yet deployed
         const { data: existing, error: fetchErr } = await db
           .from("orders")
           .select("*")
           .eq("id", id)
           .maybeSingle();
 
-        if (fetchErr || !existing) {
+        if (fetchErr) {
+          return jsonError("Failed to look up order", 500, "DB_ERROR");
+        }
+        if (!existing) {
           return jsonError("Order does not exist", 404, "ORDER_NOT_FOUND");
         }
         if (["REJECTED", "CANCELLED"].includes(existing.status)) {
@@ -65,7 +96,10 @@ export async function PATCH(
           .select("*")
           .maybeSingle();
 
-        if (updErr || !updated) {
+        if (updErr) {
+          return jsonError("Failed to update order payment status", 500, "DB_ERROR");
+        }
+        if (!updated) {
           return jsonError(
             "Order payment status was already updated. Please refresh.",
             409,
@@ -73,7 +107,7 @@ export async function PATCH(
           );
         }
 
-        await db.from("payments").upsert(
+        const { error: payErr } = await db.from("payments").upsert(
           {
             order_id: id,
             amount_paise: existing.total_paise,
@@ -84,6 +118,19 @@ export async function PATCH(
           },
           { onConflict: "order_id" }
         );
+
+        if (payErr) {
+          // Compensate order update so order is not left PAID without payment record
+          await db
+            .from("orders")
+            .update({
+              payment_status: "UNPAID",
+              version: existing.version ?? 1,
+            })
+            .eq("id", id)
+            .eq("payment_status", "PAID");
+          return jsonError("Failed to record payment", 500, "DB_ERROR");
+        }
 
         await logAdminAction({
           adminId: admin.id,

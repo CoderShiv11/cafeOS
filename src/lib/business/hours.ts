@@ -71,6 +71,28 @@ function getZonedParts(date: Date, timeZone: string): ZonedParts {
   };
 }
 
+const SHORT_WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/**
+ * Pure calendar-date arithmetic on a YYYY-MM-DD string (independent of server local TZ or DST).
+ */
+function shiftCalendarDate(
+  dateStr: string,
+  offsetDays: number
+): { dateStr: string; dayOfWeek: string; weekdayShort: string } {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const utc = new Date(Date.UTC(y, m - 1, d + offsetDays));
+  const yy = String(utc.getUTCFullYear()).padStart(4, "0");
+  const mm = String(utc.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(utc.getUTCDate()).padStart(2, "0");
+  const dow = utc.getUTCDay();
+  return {
+    dateStr: `${yy}-${mm}-${dd}`,
+    dayOfWeek: String(dow),
+    weekdayShort: SHORT_WEEKDAYS[dow] ?? "Sun",
+  };
+}
+
 function getNextOpeningText(
   weeklyHours: Record<string, DayHours>,
   holidays: CafeSettings["holidays"],
@@ -91,17 +113,12 @@ function getNextOpeningText(
   }
 
   for (let offset = 1; offset <= 7; offset++) {
-    const future = new Date(now.getTime() + offset * 86_400_000);
-    const futureParts = getZonedParts(future, timeZone);
-    if (holidayDates.has(futureParts.dateStr)) continue;
-    const cfg = weeklyHours?.[futureParts.dayOfWeek];
+    const futureCal = shiftCalendarDate(todayParts.dateStr, offset);
+    if (holidayDates.has(futureCal.dateStr)) continue;
+    const cfg = weeklyHours?.[futureCal.dayOfWeek];
     if (cfg && !cfg.is_closed) {
       if (offset === 1) return `Tomorrow at ${cfg.open_time}`;
-      const dayLabel = new Intl.DateTimeFormat("en-US", {
-        timeZone,
-        weekday: "short",
-      }).format(future);
-      return `${dayLabel} at ${cfg.open_time}`;
+      return `${futureCal.weekdayShort} at ${cfg.open_time}`;
     }
   }
 
@@ -183,7 +200,7 @@ export function evaluateCafeOpenStatus(
   // AUTO schedule evaluation in configured cafe timezone
   const tz = settings.timezone?.trim() || "Asia/Kolkata";
   const today = getZonedParts(now, tz);
-  const yesterday = getZonedParts(new Date(now.getTime() - 86_400_000), tz);
+  const yesterday = shiftCalendarDate(today.dateStr, -1);
   const holidays = settings.holidays ?? [];
   const todayHoliday = holidays.find((h) => h.date === today.dateStr);
   const yesterdayHoliday = holidays.find((h) => h.date === yesterday.dateStr);
@@ -231,8 +248,8 @@ export function evaluateCafeOpenStatus(
     }
   }
 
-  // 2. Check yesterday's overnight carry-over (e.g. yesterday 18:00 -> today 02:00)
-  if (!yesterdayHoliday) {
+  // 2. Check yesterday's overnight carry-over (only if neither today nor yesterday is a holiday)
+  if (!todayHoliday && !yesterdayHoliday) {
     const yCfg = settings.weekly_hours?.[yesterday.dayOfWeek];
     if (yCfg && !yCfg.is_closed) {
       const yOpenM = hhmmToMinutes(yCfg.open_time);

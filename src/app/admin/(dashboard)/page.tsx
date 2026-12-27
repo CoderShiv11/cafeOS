@@ -420,12 +420,10 @@ export default function AdminOrdersPage() {
     let active = true;
     async function loadInitial() {
       setLoadError(null);
+      void fetchCafeToggleStatus();
+      void fetchPermissionRequests();
       try {
-        await Promise.all([
-          fetchOrders({ throwOnError: true }),
-          fetchCafeToggleStatus(),
-          fetchPermissionRequests(),
-        ]);
+        await fetchOrders({ throwOnError: true });
       } catch (err) {
         if (active) {
           setLoadError(
@@ -443,6 +441,13 @@ export default function AdminOrdersPage() {
       active = false;
     };
   }, [fetchOrders, fetchCafeToggleStatus, fetchPermissionRequests]);
+
+  useEffect(() => {
+    const scheduleRefreshTimer = setInterval(() => {
+      void fetchCafeToggleStatus();
+    }, 30_000);
+    return () => clearInterval(scheduleRefreshTimer);
+  }, [fetchCafeToggleStatus]);
 
   useEffect(() => {
     const ticker = setInterval(() => {

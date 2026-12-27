@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 export interface LiveCafeStatus {
@@ -16,11 +16,14 @@ export function useCafeOpenStatus(
   const [closedMessage, setClosedMessage] = useState<string | null>(
     initialCanOrder ? null : initialMessage || "Cafe is currently not accepting orders."
   );
+  const requestSeqRef = useRef(0);
 
   const syncFromServer = useCallback(async () => {
+    const seq = ++requestSeqRef.current;
     try {
       const res = await fetch("/api/session", { cache: "no-store" });
       const json = await res.json();
+      if (seq !== requestSeqRef.current) return;
       if (json.data?.openStatus) {
         const nextCanOrder = Boolean(json.data.openStatus.canOrder);
         setCanOrder(nextCanOrder);

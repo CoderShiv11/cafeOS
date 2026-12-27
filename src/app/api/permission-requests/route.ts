@@ -144,50 +144,85 @@ export async function POST(request: Request) {
       );
     }
 
-    const expiresAt = new Date(Date.now() + REQUEST_TTL_MS).toISOString();
-    const { data: created, error: insertErr } = await db
-      .from("table_permission_requests")
-      .insert({
-        table_id: session.tableId,
-        session_id: session.sessionId,
-        status: "pending",
-        expires_at: expiresAt,
-        client_ip_hash: ipHash,
-      })
-      .select("status, expires_at")
-      .single();
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const expiresAt = new Date(Date.now() + REQUEST_TTL_MS).toISOString();
+      const { data: created, error: insertErr } = await db
+        .from("table_permission_requests")
+        .insert({
+          table_id: session.tableId,
+          session_id: session.sessionId,
+          status: "pending",
+          expires_at: expiresAt,
+          client_ip_hash: ipHash,
+        })
+        .select("status, expires_at")
+        .single();
 
-    if (insertErr || !created) {
+      if (!insertErr && created) {
+        const { count: totalAfter } = await db
+          .from("table_permission_requests")
+          .select("id", { count: "exact", head: true })
+          .eq("session_id", session.sessionId);
+        const used = typeof totalAfter === "number" ? totalAfter : rows.length + 1;
+        return jsonOk(
+          {
+            status: created.status,
+            expiresAt: created.expires_at,
+            attemptsRemaining: Math.max(0, MAX_REQUESTS_PER_SESSION - used),
+          },
+          201
+        );
+      }
+
       // Handle unique partial index race on (session_id) WHERE status = 'pending'
       if (insertErr?.code === "23505") {
         const { data: raced } = await db
           .from("table_permission_requests")
-          .select("status, expires_at")
+          .select("id, status, expires_at")
           .eq("session_id", session.sessionId)
           .eq("status", "pending")
           .maybeSingle();
+
         if (raced) {
+          if (new Date(raced.expires_at).getTime() <= Date.now()) {
+            await db
+              .from("table_permission_requests")
+              .update({ status: "expired" })
+              .eq("id", raced.id)
+              .eq("status", "pending");
+
+            const { count: refreshedCount } = await db
+              .from("table_permission_requests")
+              .select("id", { count: "exact", head: true })
+              .eq("session_id", session.sessionId);
+            if ((refreshedCount ?? rows.length) >= MAX_REQUESTS_PER_SESSION) {
+              return jsonError(
+                "Maximum 3 permission requests reached for this table session. Please ask a staff member.",
+                403,
+                "REQUEST_LIMIT_REACHED"
+              );
+            }
+            continue;
+          }
+
+          const { count: refreshedCount } = await db
+            .from("table_permission_requests")
+            .select("id", { count: "exact", head: true })
+            .eq("session_id", session.sessionId);
+          const used =
+            typeof refreshedCount === "number" ? refreshedCount : rows.length + 1;
           return jsonOk({
             status: "pending",
             expiresAt: raced.expires_at,
-            attemptsRemaining: Math.max(0, MAX_REQUESTS_PER_SESSION - rows.length),
+            attemptsRemaining: Math.max(0, MAX_REQUESTS_PER_SESSION - used),
           });
         }
       }
+
       return jsonError("Failed to submit permission request", 500, "DB_ERROR");
     }
 
-    return jsonOk(
-      {
-        status: created.status,
-        expiresAt: created.expires_at,
-        attemptsRemaining: Math.max(
-          0,
-          MAX_REQUESTS_PER_SESSION - (rows.length + 1)
-        ),
-      },
-      201
-    );
+    return jsonError("Failed to submit permission request", 500, "DB_ERROR");
   } catch (err) {
     console.error("Create permission request error:", err);
     return jsonError("Failed to submit permission request", 500, "INTERNAL_ERROR");

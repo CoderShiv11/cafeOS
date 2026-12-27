@@ -25,6 +25,7 @@ jobs:
           openssl enc -aes-256-cbc -pbkdf2 -salt -in "cafeos-${TIMESTAMP}.sql.gz" -out "cafeos-${TIMESTAMP}.sql.gz.enc" -pass env:BACKUP_PASSPHRASE
           rm -f "cafeos-${TIMESTAMP}.sql.gz"
           # Recovery check: verify encrypted archive decrypts and passes gzip integrity
+          set -o pipefail
           openssl enc -d -aes-256-cbc -pbkdf2 -in "cafeos-${TIMESTAMP}.sql.gz.enc" -pass env:BACKUP_PASSPHRASE | gzip -t
           test -s "cafeos-${TIMESTAMP}.sql.gz.enc"
 

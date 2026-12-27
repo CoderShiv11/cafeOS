@@ -126,7 +126,7 @@ describe("evaluateCafeOpenStatus (Automatic Schedule + Timezone + Manual Overrid
     ).toBe(false);
   });
 
-  it("closes on holidays in AUTO mode unless FORCE_OPEN override is active", () => {
+  it("closes on holidays in AUTO mode (including 01:00 AM carry-over) unless FORCE_OPEN override is active", () => {
     const holidayTime = new Date("2026-12-25T12:00:00+05:30");
     const autoHoliday = evaluateCafeOpenStatus(
       makeSettings({
@@ -137,6 +137,24 @@ describe("evaluateCafeOpenStatus (Automatic Schedule + Timezone + Manual Overrid
     );
     expect(autoHoliday.canOrder).toBe(false);
     expect(autoHoliday.reason).toBe("HOLIDAY");
+
+    // 01:00 AM on Christmas Day must stay closed even if Dec 24 ("4") had an overnight shift
+    const holidayEarlyMorning = new Date("2026-12-25T01:00:00+05:30");
+    const overnightSettings = makeSettings({
+      manual_override: "AUTO",
+      holidays: [{ date: "2026-12-25", label: "Christmas" }],
+    });
+    overnightSettings.weekly_hours["4"] = {
+      is_closed: false,
+      open_time: "18:00",
+      close_time: "02:00",
+    };
+    const earlyHolidayStatus = evaluateCafeOpenStatus(
+      overnightSettings,
+      holidayEarlyMorning
+    );
+    expect(earlyHolidayStatus.canOrder).toBe(false);
+    expect(earlyHolidayStatus.reason).toBe("HOLIDAY");
 
     const forcedOpen = evaluateCafeOpenStatus(
       makeSettings({

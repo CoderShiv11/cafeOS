@@ -193,8 +193,8 @@ BEGIN
     END IF;
   END IF;
 
-  -- Check yesterday's overnight carry-over (e.g. yesterday 18:00 -> today 02:00)
-  IF NOT v_yesterday_holiday THEN
+  -- Check yesterday's overnight carry-over (only if neither today nor yesterday is a holiday)
+  IF NOT v_today_holiday AND NOT v_yesterday_holiday THEN
     v_cfg := v_settings.weekly_hours -> v_yesterday_dow;
     IF v_cfg IS NOT NULL AND NOT COALESCE((v_cfg->>'is_closed')::boolean, true) THEN
       v_open_mins := public._hhmm_to_minutes(v_cfg->>'open_time');

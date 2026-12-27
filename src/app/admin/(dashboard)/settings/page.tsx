@@ -143,17 +143,16 @@ export default function AdminSettingsPage() {
             </p>
           </div>
           <select
-            value={
-              COMMON_TIMEZONES.includes(settings.timezone)
-                ? settings.timezone
-                : "Asia/Kolkata"
-            }
+            value={settings.timezone || "Asia/Kolkata"}
             onChange={(e) =>
               setSettings({ ...settings, timezone: e.target.value })
             }
             className="min-h-[40px] rounded-xl border border-[#e7e0d6] bg-white px-3 py-2 text-sm"
           >
-            {COMMON_TIMEZONES.map((tz) => (
+            {(settings.timezone && !COMMON_TIMEZONES.includes(settings.timezone)
+              ? [settings.timezone, ...COMMON_TIMEZONES]
+              : COMMON_TIMEZONES
+            ).map((tz) => (
               <option key={tz} value={tz}>
                 {tz}
               </option>

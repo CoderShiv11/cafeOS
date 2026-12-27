@@ -155,27 +155,7 @@ export async function POST(request: Request) {
         );
       }
 
-      if (!settings) {
-        return jsonError(
-          "Cafe is currently not accepting orders.",
-          403,
-          "ORDERS_PAUSED"
-        );
-      }
-
-      const openStatus = evaluateCafeOpenStatus(settings as CafeSettings);
-      if (!openStatus.canOrder) {
-        return jsonError(openStatus.message, 403, openStatus.reason);
-      }
-
-      if (
-        typeof settings.order_rate_limit_per_session === "number" &&
-        settings.order_rate_limit_per_session >= 1
-      ) {
-        sessionLimit = Math.floor(settings.order_rate_limit_per_session);
-      }
-
-      // Check idempotency BEFORE consuming rate-limit quota on retries
+      // Check idempotency BEFORE availability check & rate-limit consumption on retries
       const { data: existingIdem } = await db
         .from("idempotency_records")
         .select("request_hash, response_payload")
@@ -194,6 +174,26 @@ export async function POST(request: Request) {
         if (existingIdem.response_payload) {
           return jsonOk(existingIdem.response_payload, 200);
         }
+      }
+
+      if (!settings) {
+        return jsonError(
+          "Cafe is currently not accepting orders.",
+          403,
+          "ORDERS_PAUSED"
+        );
+      }
+
+      const openStatus = evaluateCafeOpenStatus(settings as CafeSettings);
+      if (!openStatus.canOrder) {
+        return jsonError(openStatus.message, 403, openStatus.reason);
+      }
+
+      if (
+        typeof settings.order_rate_limit_per_session === "number" &&
+        settings.order_rate_limit_per_session >= 1
+      ) {
+        sessionLimit = Math.floor(settings.order_rate_limit_per_session);
       }
     }
 
