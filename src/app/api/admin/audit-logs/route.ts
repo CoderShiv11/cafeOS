@@ -1,11 +1,12 @@
-import { requireActiveAdmin } from "@/lib/security/admin-auth";
+import { requireOwnerAdmin } from "@/lib/security/admin-auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { jsonError, jsonOk } from "@/lib/http/response";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
-  const admin = await requireActiveAdmin();
+  const { admin, forbidden } = await requireOwnerAdmin();
+  if (forbidden) return jsonError("Owner role required to view audit logs", 403, "FORBIDDEN");
   if (!admin) return jsonError("Unauthorized", 401, "UNAUTHORIZED");
 
   const url = new URL(request.url);

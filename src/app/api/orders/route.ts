@@ -15,7 +15,9 @@ import {
 } from "@/lib/security/rate-limit";
 import { forwardToInternalBackendIfStorefront } from "@/lib/security/internal-proxy";
 import { assertSameOrigin } from "@/lib/security/csrf";
+import { evaluateCafeOpenStatus } from "@/lib/business/hours";
 import { jsonOk, jsonError, mapRpcError } from "@/lib/http/response";
+import type { CafeSettings } from "@/types/database";
 
 const ORDER_WINDOW_SECONDS = 3600;
 
@@ -153,16 +155,17 @@ export async function POST(request: Request) {
         );
       }
 
-      if (
-        !settings ||
-        !settings.is_accepting_orders ||
-        settings.is_temporarily_closed
-      ) {
+      if (!settings) {
         return jsonError(
           "Cafe is currently not accepting orders.",
           403,
           "ORDERS_PAUSED"
         );
+      }
+
+      const openStatus = evaluateCafeOpenStatus(settings as CafeSettings);
+      if (!openStatus.canOrder) {
+        return jsonError(openStatus.message, 403, openStatus.reason);
       }
 
       if (

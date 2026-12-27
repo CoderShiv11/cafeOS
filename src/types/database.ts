@@ -22,6 +22,8 @@ export interface HolidayEntry {
   label: string;
 }
 
+export type ManualOverrideMode = "AUTO" | "FORCE_OPEN" | "FORCE_CLOSED";
+
 export interface CafeSettings {
   id: boolean;
   cafe_name: string;
@@ -32,6 +34,7 @@ export interface CafeSettings {
   is_temporarily_closed: boolean;
   closure_reason: string | null;
   is_accepting_orders: boolean;
+  manual_override?: ManualOverrideMode;
   weekly_hours: Record<string, DayHours>;
   holidays: HolidayEntry[];
   session_ttl_minutes: number;

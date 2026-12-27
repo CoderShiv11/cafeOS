@@ -1,4 +1,4 @@
-import { requireActiveAdmin } from "@/lib/security/admin-auth";
+import { requireActiveAdmin, requireOwnerAdmin } from "@/lib/security/admin-auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { cafeSettingsSchema } from "@/lib/validation/schemas";
 import { evaluateCafeOpenStatus } from "@/lib/business/hours";
@@ -35,7 +35,8 @@ export async function PATCH(request: Request) {
     return jsonError("Invalid request origin", 403, "FORBIDDEN_ORIGIN");
   }
 
-  const admin = await requireActiveAdmin();
+  const { admin, forbidden } = await requireOwnerAdmin();
+  if (forbidden) return jsonError("Owner role required to modify settings", 403, "FORBIDDEN");
   if (!admin) return jsonError("Unauthorized", 401, "UNAUTHORIZED");
 
   let body: unknown;
@@ -62,9 +63,11 @@ export async function PATCH(request: Request) {
       logo_url: parsed.data.logo_url ?? null,
       address: parsed.data.address,
       contact_number: parsed.data.contact_number,
+      timezone: parsed.data.timezone,
       is_temporarily_closed: parsed.data.is_temporarily_closed,
       closure_reason: parsed.data.closure_reason ?? null,
       is_accepting_orders: parsed.data.is_accepting_orders,
+      ...(parsed.data.manual_override ? { manual_override: parsed.data.manual_override } : {}),
       weekly_hours: parsed.data.weekly_hours,
       holidays: parsed.data.holidays,
       session_ttl_minutes: parsed.data.session_ttl_minutes,

@@ -195,6 +195,23 @@ export async function requireActiveAdmin(): Promise<AdminUser | null> {
 }
 
 /**
+ * Returns the active admin ONLY if they hold the 'owner' role.
+ * Used to enforce RBAC between 'owner' and 'staff' on sensitive admin endpoints.
+ */
+export async function requireOwnerAdmin(): Promise<
+  { admin: AdminUser; forbidden: false } | { admin: null; forbidden: boolean }
+> {
+  const admin = await requireActiveAdmin();
+  if (!admin) {
+    return { admin: null, forbidden: false };
+  }
+  if (String(admin.role).toLowerCase() !== "owner") {
+    return { admin: null, forbidden: true };
+  }
+  return { admin, forbidden: false };
+}
+
+/**
  * Returns the password-authenticated active admin even before 2FA (OTP/TOTP) completes.
  * Use ONLY inside /api/admin/auth/* endpoints.
  */

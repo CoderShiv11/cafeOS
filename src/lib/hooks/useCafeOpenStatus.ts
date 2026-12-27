@@ -47,21 +47,9 @@ export function useCafeOpenStatus(
         .on(
           "postgres_changes",
           { event: "UPDATE", schema: "public", table: "cafe_settings" },
-          (payload) => {
-            const row = payload.new as {
-              is_accepting_orders?: boolean;
-              is_temporarily_closed?: boolean;
-            } | null;
-            if (row && typeof row.is_accepting_orders === "boolean") {
-              const nextCanOrder =
-                row.is_accepting_orders && !Boolean(row.is_temporarily_closed);
-              setCanOrder(nextCanOrder);
-              setClosedMessage(
-                nextCanOrder ? null : "Cafe is currently not accepting orders."
-              );
-            } else {
-              void syncFromServer();
-            }
+          () => {
+            // Re-evaluate full schedule + timezone + manual override on the server
+            void syncFromServer();
           }
         )
         .subscribe((status) => {

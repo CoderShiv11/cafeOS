@@ -4,6 +4,21 @@ import { useEffect, useState } from "react";
 import { Save } from "lucide-react";
 import type { CafeSettings } from "@/types/database";
 
+const COMMON_TIMEZONES = [
+  "Asia/Kolkata",
+  "UTC",
+  "America/New_York",
+  "America/Chicago",
+  "America/Denver",
+  "America/Los_Angeles",
+  "Europe/London",
+  "Europe/Paris",
+  "Asia/Dubai",
+  "Asia/Singapore",
+  "Asia/Tokyo",
+  "Australia/Sydney",
+];
+
 const WEEKDAYS = [
   { key: "0", label: "Sunday" },
   { key: "1", label: "Monday" },
@@ -72,7 +87,7 @@ export default function AdminSettingsPage() {
     <form onSubmit={handleSave} className="max-w-3xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-bold text-stone-900">
-          Cafe Settings &amp; Hours (Asia/Kolkata)
+          Cafe Settings &amp; Availability ({settings.timezone || "Asia/Kolkata"})
         </h1>
         <button
           type="submit"
@@ -89,22 +104,65 @@ export default function AdminSettingsPage() {
         </div>
       )}
 
-      {/* Live Controls */}
+      {/* Live Controls & Availability Mode */}
       <div className="space-y-4 rounded-2xl border border-[#e7e0d6] bg-white p-5 shadow-sm">
-        <h2 className="text-sm font-bold text-stone-900">Live Order Controls</h2>
-        <label className="flex items-center justify-between text-sm">
-          <span>Accepting New Orders</span>
-          <input
-            type="checkbox"
-            checked={settings.is_accepting_orders}
-            onChange={(e) =>
-              setSettings({ ...settings, is_accepting_orders: e.target.checked })
+        <h2 className="text-sm font-bold text-stone-900">
+          Cafe Availability &amp; Schedule Mode
+        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+          <div>
+            <p className="font-medium text-stone-900">Availability Control Mode</p>
+            <p className="text-xs text-stone-500">
+              Automatic uses Weekly Operating Hours &amp; Holidays in the cafe timezone. Manual overrides take priority.
+            </p>
+          </div>
+          <select
+            value={settings.manual_override ?? "AUTO"}
+            onChange={(e) => {
+              const mode = e.target.value as "AUTO" | "FORCE_OPEN" | "FORCE_CLOSED";
+              setSettings({
+                ...settings,
+                manual_override: mode,
+                is_accepting_orders: mode !== "FORCE_CLOSED",
+                ...(mode === "FORCE_OPEN" ? { is_temporarily_closed: false } : {}),
+              });
+            }}
+            className="min-h-[40px] rounded-xl border border-[#e7e0d6] bg-white px-3 py-2 text-sm font-medium"
+          >
+            <option value="AUTO">Automatic Schedule</option>
+            <option value="FORCE_OPEN">Manual Open (Override)</option>
+            <option value="FORCE_CLOSED">Manual Closed (Override)</option>
+          </select>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#f4efe6] pt-3 text-sm">
+          <div>
+            <p className="font-medium text-stone-900">Cafe Timezone</p>
+            <p className="text-xs text-stone-500">
+              All automatic opening/closing hours are evaluated in this timezone.
+            </p>
+          </div>
+          <select
+            value={
+              COMMON_TIMEZONES.includes(settings.timezone)
+                ? settings.timezone
+                : "Asia/Kolkata"
             }
-            className="h-4 w-4"
-          />
-        </label>
-        <label className="flex items-center justify-between text-sm">
-          <span>Temporarily Close Cafe</span>
+            onChange={(e) =>
+              setSettings({ ...settings, timezone: e.target.value })
+            }
+            className="min-h-[40px] rounded-xl border border-[#e7e0d6] bg-white px-3 py-2 text-sm"
+          >
+            {COMMON_TIMEZONES.map((tz) => (
+              <option key={tz} value={tz}>
+                {tz}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <label className="flex items-center justify-between border-t border-[#f4efe6] pt-3 text-sm">
+          <span>Temporarily Close Cafe (Emergency Override)</span>
           <input
             type="checkbox"
             checked={settings.is_temporarily_closed}
@@ -212,7 +270,12 @@ export default function AdminSettingsPage() {
 
       {/* Weekly Schedule */}
       <div className="space-y-3 rounded-2xl border border-[#e7e0d6] bg-white p-5 shadow-sm">
-        <h2 className="text-sm font-bold text-stone-900">Weekly Operating Hours</h2>
+        <div>
+          <h2 className="text-sm font-bold text-stone-900">Weekly Operating Hours</h2>
+          <p className="text-xs text-stone-500">
+            Overnight schedules that cross midnight (e.g. 18:00 to 02:00) are supported automatically.
+          </p>
+        </div>
         <div className="space-y-2">
           {WEEKDAYS.map((day) => {
             const cfg = settings.weekly_hours[day.key];

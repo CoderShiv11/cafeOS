@@ -75,9 +75,28 @@ export const cafeSettingsSchema = z.object({
   logo_url: z.string().url().nullable().optional(),
   address: z.string().trim().max(300).optional().default(""),
   contact_number: z.string().trim().max(30).optional().default(""),
+  timezone: z
+    .string()
+    .trim()
+    .min(1)
+    .max(64)
+    .refine(
+      (tz) => {
+        try {
+          new Intl.DateTimeFormat("en-US", { timeZone: tz });
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      { message: "Invalid IANA timezone" }
+    )
+    .optional()
+    .default("Asia/Kolkata"),
   is_temporarily_closed: z.boolean(),
   closure_reason: z.string().trim().max(300).nullable().optional(),
   is_accepting_orders: z.boolean(),
+  manual_override: z.enum(["AUTO", "FORCE_OPEN", "FORCE_CLOSED"]).optional(),
   weekly_hours: z.record(z.enum(["0", "1", "2", "3", "4", "5", "6"]), dayHoursSchema),
   holidays: z.array(
     z.object({

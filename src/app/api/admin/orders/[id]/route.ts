@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { requireActiveAdmin } from "@/lib/security/admin-auth";
+import { requireOwnerAdmin } from "@/lib/security/admin-auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { assertSameOrigin } from "@/lib/security/csrf";
 import { logAdminAction } from "@/lib/security/audit-log";
@@ -13,7 +13,8 @@ export async function DELETE(
     return jsonError("Invalid request origin", 403, "FORBIDDEN_ORIGIN");
   }
 
-  const admin = await requireActiveAdmin();
+  const { admin, forbidden } = await requireOwnerAdmin();
+  if (forbidden) return jsonError("Owner role required to delete orders", 403, "FORBIDDEN");
   if (!admin) return jsonError("Unauthorized", 401, "UNAUTHORIZED");
 
   const { id } = await context.params;

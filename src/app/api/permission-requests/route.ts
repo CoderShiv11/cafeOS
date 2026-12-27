@@ -5,7 +5,9 @@ import { sha256Hex } from "@/lib/security/tokens";
 import { checkOrderRateLimit, getClientIp } from "@/lib/security/rate-limit";
 import { forwardToInternalBackendIfStorefront } from "@/lib/security/internal-proxy";
 import { assertSameOrigin } from "@/lib/security/csrf";
+import { evaluateCafeOpenStatus } from "@/lib/business/hours";
 import { jsonError, jsonOk } from "@/lib/http/response";
+import type { CafeSettings } from "@/types/database";
 
 const MAX_REQUESTS_PER_SESSION = 3;
 const REQUEST_TTL_MS = 2 * 60 * 1000;
@@ -64,21 +66,22 @@ export async function POST(request: Request) {
           .maybeSingle(),
         db
           .from("cafe_settings")
-          .select("is_accepting_orders, is_temporarily_closed")
+          .select("*")
           .eq("id", true)
           .maybeSingle(),
       ]);
 
-    if (
-      !settings ||
-      !settings.is_accepting_orders ||
-      settings.is_temporarily_closed
-    ) {
+    if (!settings) {
       return jsonError(
         "Cafe is currently not accepting orders.",
         403,
         "ORDERS_PAUSED"
       );
+    }
+
+    const openStatus = evaluateCafeOpenStatus(settings as CafeSettings);
+    if (!openStatus.canOrder) {
+      return jsonError(openStatus.message, 403, openStatus.reason);
     }
 
     if (
@@ -155,6 +158,22 @@ export async function POST(request: Request) {
       .single();
 
     if (insertErr || !created) {
+      // Handle unique partial index race on (session_id) WHERE status = 'pending'
+      if (insertErr?.code === "23505") {
+        const { data: raced } = await db
+          .from("table_permission_requests")
+          .select("status, expires_at")
+          .eq("session_id", session.sessionId)
+          .eq("status", "pending")
+          .maybeSingle();
+        if (raced) {
+          return jsonOk({
+            status: "pending",
+            expiresAt: raced.expires_at,
+            attemptsRemaining: Math.max(0, MAX_REQUESTS_PER_SESSION - rows.length),
+          });
+        }
+      }
       return jsonError("Failed to submit permission request", 500, "DB_ERROR");
     }
 

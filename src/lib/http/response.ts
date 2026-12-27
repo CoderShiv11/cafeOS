@@ -47,6 +47,8 @@ export function mapRpcError(err: { message?: string }): {
     case "IDEMPOTENCY_CONFLICT":
     case "VERSION_CONFLICT":
     case "ALREADY_REVIEWED":
+    case "ALREADY_PAID":
+    case "DUPLICATE_REQUEST":
       return { message: cleanMsg, status: 409, code };
     case "ORDER_NOT_FOUND":
     case "REQUEST_NOT_FOUND":
